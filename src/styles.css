@@ -341,7 +341,7 @@ button:disabled {
   margin-top: 16px;
 }
 /* The tab bar's Update button covers this on phones. */
-.update-all {
+.home-side .update-all {
   display: none;
 }
 .last-update {
@@ -975,7 +975,7 @@ button:disabled {
 
 /* Desktop */
 @media (min-width: 900px) {
-  .update-all {
+  .home-side .update-all {
     display: inline-flex;
   }
   .page {
