@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -17,6 +18,7 @@ export const api = new Hono<AuthEnv>();
 api.use(requireUser);
 
 const bad = (message: string) => new HTTPException(400, { message });
+const conflict = (message: string) => new HTTPException(409, { message });
 const notFound = () => new HTTPException(404, { message: "Not found." });
 
 interface AccountRow {
@@ -29,6 +31,9 @@ interface AccountRow {
   deleted_at: string | null;
 }
 
+// Every write reads the request body first, then checks ownership and writes inside
+// one synchronous transaction, so concurrent requests never act on stale state.
+
 function ownedAccount(userId: string, id: string) {
   const row = db
     .prepare("SELECT * FROM accounts WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
@@ -40,18 +45,21 @@ function ownedAccount(userId: string, id: string) {
 function ownedBalance(userId: string, id: string) {
   const row = db
     .prepare(
-      `SELECT b.id, b.account_id, b.value, a.is_debt FROM balances b
+      `SELECT b.id, b.account_id, b.value, b.recorded_at, a.is_debt FROM balances b
        JOIN accounts a ON a.id = b.account_id
        WHERE b.id = ? AND a.user_id = ? AND a.deleted_at IS NULL`,
     )
     .get(id, userId) as
-    | { id: string; account_id: string; value: number; is_debt: number }
+    | { id: string; account_id: string; value: number; recorded_at: string; is_debt: number }
     | undefined;
   if (!row) throw notFound();
   return row;
 }
 
-async function body(c: { req: { json: () => Promise<unknown> } }) {
+async function body(c: Context) {
+  if (!c.req.header("content-type")?.startsWith("application/json")) {
+    throw new HTTPException(415, { message: "Send JSON." });
+  }
   try {
     const value = await c.req.json();
     if (value && typeof value === "object") return value as Record<string, unknown>;
@@ -61,26 +69,18 @@ async function body(c: { req: { json: () => Promise<unknown> } }) {
   throw bad("Send a JSON object.");
 }
 
-function parseAccount(input: Record<string, unknown>, partial: boolean): Partial<AccountInput> {
-  const out: Partial<AccountInput> = {};
-  if (input.name !== undefined || !partial) {
-    const name = typeof input.name === "string" ? input.name.trim() : "";
-    if (!name || name.length > 100) throw bad("Give the account a name up to 100 characters.");
-    out.name = name;
+function parseAccount(input: Record<string, unknown>): AccountInput {
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  if (!name || name.length > 100) throw bad("Give the account a name up to 100 characters.");
+  if (!ACCOUNT_TYPES.includes(input.type as AccountType)) throw bad("Choose an account type.");
+  if (!CURRENCIES.includes(input.currency as Currency)) throw bad("Choose a supported currency.");
+  if (typeof input.isDebt !== "boolean") throw bad("Say whether the account is a debt.");
+  const isDebt = input.isDebt;
+  const type = input.type as AccountType;
+  if (isDebt !== (DEBT_TYPES as readonly string[]).includes(type)) {
+    throw bad("That type doesn't match asset or debt.");
   }
-  if (input.type !== undefined || !partial) {
-    if (!ACCOUNT_TYPES.includes(input.type as AccountType)) throw bad("Choose an account type.");
-    out.type = input.type as AccountType;
-  }
-  if (input.currency !== undefined || !partial) {
-    if (!CURRENCIES.includes(input.currency as Currency)) throw bad("Choose a supported currency.");
-    out.currency = input.currency as Currency;
-  }
-  if (input.isDebt !== undefined || !partial) {
-    if (typeof input.isDebt !== "boolean") throw bad("Say whether the account is a debt.");
-    out.isDebt = input.isDebt;
-  }
-  return out;
+  return { name, type, isDebt, currency: input.currency as Currency };
 }
 
 function parseAmount(value: unknown) {
@@ -89,34 +89,61 @@ function parseAmount(value: unknown) {
   return Math.round(amount * 100) / 100;
 }
 
+const CLOCK_SKEW_MS = 60_000;
+
 function parseRecordedAt(value: unknown) {
   if (value === undefined || value === null) return new Date().toISOString();
   const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
   if (!Number.isFinite(time)) throw bad("Enter a valid date.");
-  if (time > Date.now() + 86_400_000) throw bad("The date can't be in the future.");
+  if (time > Date.now() + CLOCK_SKEW_MS) throw bad("The date can't be in the future.");
   return new Date(time).toISOString();
 }
 
-// Debts are stored negative so that sums are net worth. Users type the amount owed.
+// Debts are stored negative and assets as entered, so sums are net worth.
 const signedFor = (amount: number, isDebt: boolean) => (isDebt ? -Math.abs(amount) : amount);
 
-function upsertBalance(accountId: string, recordedAt: string, value: number) {
-  db.prepare(
-    `INSERT INTO balances (id, account_id, recorded_at, value) VALUES (?, ?, ?, ?)
-     ON CONFLICT (account_id, recorded_at) DO UPDATE SET value = excluded.value`,
-  ).run(newId(), accountId, recordedAt, value);
+function insertBalance(accountId: string, recordedAt: string, value: number) {
+  const taken = db
+    .prepare("SELECT 1 FROM balances WHERE account_id = ? AND recorded_at = ?")
+    .get(accountId, recordedAt);
+  if (taken) throw conflict("There's already an update at that time. Edit it from the history.");
+  db.prepare("INSERT INTO balances (id, account_id, recorded_at, value) VALUES (?, ?, ?, ?)").run(
+    newId(),
+    accountId,
+    recordedAt,
+    value,
+  );
 }
 
-api.get("/me", (c) => {
+function me(userId: string): Me {
   const row = db
-    .prepare("SELECT id, email, name, avatar_url FROM users WHERE id = ?")
-    .get(c.get("userId")) as { id: string; email: string; name: string; avatar_url: string };
-  return c.json({
+    .prepare("SELECT id, email, name, avatar_url, currency FROM users WHERE id = ?")
+    .get(userId) as {
+    id: string;
+    email: string;
+    name: string;
+    avatar_url: string;
+    currency: Currency;
+  };
+  return {
     id: row.id,
     email: row.email,
     name: row.name,
     avatarUrl: row.avatar_url,
-  } satisfies Me);
+    currency: row.currency,
+  };
+}
+
+api.get("/me", (c) => c.json(me(c.get("userId"))));
+
+api.patch("/me", async (c) => {
+  const input = await body(c);
+  if (!CURRENCIES.includes(input.currency as Currency)) throw bad("Choose a supported currency.");
+  db.prepare("UPDATE users SET currency = ? WHERE id = ?").run(
+    input.currency as string,
+    c.get("userId"),
+  );
+  return c.json(me(c.get("userId")));
 });
 
 api.get("/portfolio", (c) => {
@@ -160,10 +187,7 @@ api.get("/portfolio", (c) => {
 
 api.post("/accounts", async (c) => {
   const input = await body(c);
-  const account = parseAccount(input, false) as AccountInput;
-  if (account.isDebt !== (DEBT_TYPES as readonly string[]).includes(account.type)) {
-    throw bad("That type doesn't match asset or debt.");
-  }
+  const account = parseAccount(input);
   const amount = parseAmount(input.balance);
   const recordedAt = parseRecordedAt(input.recordedAt);
   const id = newId();
@@ -180,32 +204,23 @@ api.post("/accounts", async (c) => {
       account.currency,
       recordedAt,
     );
-    upsertBalance(id, recordedAt, signedFor(amount, account.isDebt));
+    insertBalance(id, recordedAt, signedFor(amount, account.isDebt));
   });
   return c.json({ id }, 201);
 });
 
 api.patch("/accounts/:id", async (c) => {
-  const current = ownedAccount(c.get("userId"), c.req.param("id"));
-  const changes = parseAccount(await body(c), true);
-  const isDebt = changes.isDebt ?? Boolean(current.is_debt);
-  const type = changes.type ?? current.type;
-  if (isDebt !== (DEBT_TYPES as readonly string[]).includes(type)) {
-    throw bad("That type doesn't match asset or debt.");
-  }
+  const changes = parseAccount(await body(c));
   transaction(() => {
+    const current = ownedAccount(c.get("userId"), c.req.param("id"));
     db.prepare(
       "UPDATE accounts SET name = ?, type = ?, is_debt = ?, currency = ? WHERE id = ?",
-    ).run(
-      changes.name ?? current.name,
-      type,
-      isDebt ? 1 : 0,
-      changes.currency ?? current.currency,
-      current.id,
-    );
-    // Moving between asset and debt flips the sign of the recorded history.
-    if (isDebt !== Boolean(current.is_debt)) {
-      db.prepare("UPDATE balances SET value = -value WHERE account_id = ?").run(current.id);
+    ).run(changes.name, changes.type, changes.isDebt ? 1 : 0, changes.currency, current.id);
+    // Reclassifying keeps each balance's size: debts become negative, assets positive.
+    if (changes.isDebt !== Boolean(current.is_debt)) {
+      db.prepare(
+        `UPDATE balances SET value = ${changes.isDebt ? "-ABS(value)" : "ABS(value)"} WHERE account_id = ?`,
+      ).run(current.id);
     }
   });
   return c.body(null, 204);
@@ -213,54 +228,51 @@ api.patch("/accounts/:id", async (c) => {
 
 // Deleting keeps the history, so past net worth does not change.
 api.delete("/accounts/:id", (c) => {
-  const current = ownedAccount(c.get("userId"), c.req.param("id"));
-  db.prepare("UPDATE accounts SET deleted_at = ? WHERE id = ?").run(
-    new Date().toISOString(),
-    current.id,
-  );
+  transaction(() => {
+    const current = ownedAccount(c.get("userId"), c.req.param("id"));
+    db.prepare("UPDATE accounts SET deleted_at = ? WHERE id = ?").run(
+      new Date().toISOString(),
+      current.id,
+    );
+  });
   return c.body(null, 204);
 });
 
 api.post("/accounts/:id/balances", async (c) => {
-  const account = ownedAccount(c.get("userId"), c.req.param("id"));
   const input = await body(c);
   const amount = parseAmount(input.value);
-  upsertBalance(
-    account.id,
-    parseRecordedAt(input.recordedAt),
-    signedFor(amount, Boolean(account.is_debt)),
-  );
+  const recordedAt = parseRecordedAt(input.recordedAt);
+  transaction(() => {
+    const account = ownedAccount(c.get("userId"), c.req.param("id"));
+    insertBalance(account.id, recordedAt, signedFor(amount, Boolean(account.is_debt)));
+  });
   return c.body(null, 204);
 });
 
 api.patch("/balances/:id", async (c) => {
-  const current = ownedBalance(c.get("userId"), c.req.param("id"));
   const input = await body(c);
-  const value =
-    input.value === undefined
-      ? current.value
-      : signedFor(parseAmount(input.value), Boolean(current.is_debt));
-  const recordedAt = input.recordedAt === undefined ? undefined : parseRecordedAt(input.recordedAt);
-  try {
-    if (recordedAt) {
-      db.prepare("UPDATE balances SET value = ?, recorded_at = ? WHERE id = ?").run(
-        value,
-        recordedAt,
-        current.id,
-      );
-    } else {
-      db.prepare("UPDATE balances SET value = ? WHERE id = ?").run(value, current.id);
-    }
-  } catch (error) {
-    if (String(error).includes("UNIQUE")) throw bad("There's already an update at that time.");
-    throw error;
-  }
+  const amount = parseAmount(input.value);
+  const recordedAt = parseRecordedAt(input.recordedAt);
+  transaction(() => {
+    const current = ownedBalance(c.get("userId"), c.req.param("id"));
+    const taken = db
+      .prepare("SELECT 1 FROM balances WHERE account_id = ? AND recorded_at = ? AND id != ?")
+      .get(current.account_id, recordedAt, current.id);
+    if (taken) throw conflict("There's already an update at that time.");
+    db.prepare("UPDATE balances SET value = ?, recorded_at = ? WHERE id = ?").run(
+      signedFor(amount, Boolean(current.is_debt)),
+      recordedAt,
+      current.id,
+    );
+  });
   return c.body(null, 204);
 });
 
 api.delete("/balances/:id", (c) => {
-  const current = ownedBalance(c.get("userId"), c.req.param("id"));
-  db.prepare("DELETE FROM balances WHERE id = ?").run(current.id);
+  transaction(() => {
+    const current = ownedBalance(c.get("userId"), c.req.param("id"));
+    db.prepare("DELETE FROM balances WHERE id = ?").run(current.id);
+  });
   return c.body(null, 204);
 });
 

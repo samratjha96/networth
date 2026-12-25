@@ -1,5 +1,5 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Account, AccountInput, Me } from "../../shared/model.ts";
+import type { Account, AccountInput, Currency, Me } from "../../shared/model.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -80,6 +80,14 @@ export const useEditBalance = () =>
 
 export const useDeleteBalance = () =>
   useWrite((id: string) => request(`/balances/${id}`, send("DELETE")));
+
+export function useSetCurrency() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (currency: Currency) => request<Me>("/me", send("PATCH", { currency })),
+    onSuccess: (me) => client.setQueryData(["me"], me),
+  });
+}
 
 export async function signOut() {
   await request("/auth/logout", send("POST"));

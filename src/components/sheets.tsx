@@ -34,10 +34,12 @@ const localDate = (iso: string) => {
 const recordedAtFor = (date: string) =>
   date === today() ? undefined : new Date(`${date}T12:00:00`).toISOString();
 
+/** Accepts 1234.56 and 1,234.56. Rejects ambiguous commas such as 12,50 instead of guessing. */
 const parseAmount = (text: string) => {
-  const cleaned = text.replace(/[$,\s]/g, "").replace(/^−/, "-");
+  const cleaned = text.replace(/[$\s]/g, "").replace(/^−/, "-");
   if (!cleaned) return null;
-  const n = Number(cleaned);
+  if (cleaned.includes(",") && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(cleaned)) return null;
+  const n = Number(cleaned.replaceAll(",", ""));
   return Number.isFinite(n) ? n : null;
 };
 
@@ -117,7 +119,7 @@ export function UpdateBalanceSheet({
   };
 
   const save = async () => {
-    if (amount === null) return;
+    if (amount === null || add.isPending) return;
     await add.mutateAsync({
       accountId: account.id,
       value: amount,
@@ -190,7 +192,12 @@ export function UpdateBalanceSheet({
         <ErrorLine error={add.error} />
         <div className="sheet-buttons">
           {multi && (
-            <button type="button" className="button secondary" onClick={next}>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={add.isPending}
+              onClick={next}
+            >
               No change
             </button>
           )}
@@ -387,10 +394,13 @@ export function EntrySheet({
 
   const save = async () => {
     if (amount === null) return;
+    // Keep the original time when the day is unchanged; moving to today means now.
     const recordedAt =
       date === localDate(balance.recordedAt)
         ? balance.recordedAt
-        : new Date(`${date}T12:00:00`).toISOString();
+        : date === today()
+          ? new Date().toISOString()
+          : new Date(`${date}T12:00:00`).toISOString();
     await edit.mutateAsync({ id: balance.id, value: amount, recordedAt });
     onClose();
   };

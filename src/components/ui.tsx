@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import type { Currency } from "../../shared/model.ts";
-import { signOut, useMe } from "../lib/api.ts";
+import { CURRENCIES, type Currency } from "../../shared/model.ts";
+import { signOut, useMe, useSetCurrency } from "../lib/api.ts";
 import { compactMoney, percent, signedMoney, splitMoney, tone } from "../lib/format.ts";
 import { type AccountView, type Growth, RANGES } from "../lib/portfolio.ts";
 import { type ChartStyle, setPrefs, usePrefs } from "../lib/prefs.ts";
@@ -190,6 +190,7 @@ export function Sheet({
 
 export function Avatar() {
   const { data: me } = useMe();
+  const setCurrency = useSetCurrency();
   const [open, setOpen] = useState(false);
   const initials = (me?.name || me?.email || "?")
     .split(/[\s@.]+/)
@@ -210,6 +211,18 @@ export function Avatar() {
       {open && (
         <div className="menu menu-right" role="menu">
           <div className="menu-label">{me?.email}</div>
+          <label className="menu-row">
+            <span>Net worth in</span>
+            <select
+              value={me?.currency}
+              disabled={setCurrency.isPending}
+              onChange={(e) => setCurrency.mutate(e.target.value as Currency)}
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
           <a role="menuitem" href="/api/export">
             Export data
           </a>

@@ -8,7 +8,7 @@ import { buildMonths } from "../lib/portfolio.ts";
 const WINDOW = 12;
 
 export function Months({ accounts, currency }: { accounts: Account[]; currency: Currency }) {
-  const months = useMemo(() => buildMonths(accounts), [accounts]);
+  const months = useMemo(() => buildMonths(accounts, currency), [accounts, currency]);
   const latestWithChange = Math.max(
     0,
     months.findLastIndex((m) => Math.abs(m.change) >= 0.005),
@@ -17,6 +17,11 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
   const [end, setEnd] = useState(months.length);
   const visible = months.slice(Math.max(0, end - WINDOW), end);
   const offset = Math.max(0, end - WINDOW);
+  // Paging moves the selection to the newest month in the new window.
+  const page = (nextEnd: number) => {
+    setEnd(nextEnd);
+    setSelected(nextEnd - 1);
+  };
   const month = months[selected];
   const max = Math.max(1, ...visible.map((m) => Math.abs(m.change)));
   const moverMax = Math.max(1, ...(month?.movers.map((m) => Math.abs(m.change)) ?? []));
@@ -54,7 +59,7 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
             className="text-button"
             disabled={offset === 0}
             aria-label="Earlier months"
-            onClick={() => setEnd(Math.max(WINDOW, end - WINDOW))}
+            onClick={() => page(Math.max(Math.min(WINDOW, months.length), end - WINDOW))}
           >
             ‹
           </button>
@@ -88,7 +93,7 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
             className="text-button"
             disabled={end >= months.length}
             aria-label="Later months"
-            onClick={() => setEnd(Math.min(months.length, end + WINDOW))}
+            onClick={() => page(Math.min(months.length, end + WINDOW))}
           >
             ›
           </button>
@@ -98,22 +103,36 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
       <h2 className="section-title">What moved in {monthLabel(month.ym, "long").split(" ")[0]}</h2>
       {month.movers.length ? (
         <div className="movers">
-          {month.movers.map((m) => (
-            <Link key={m.id} href={`/accounts/${m.id}`} className="mover">
-              <span className="mover-top">
-                <span>{m.name}</span>
-                <span className={`num ${tone(m.change)}`}>
-                  {signedMoney(m.change, currency, true)}
+          {month.movers.map((m) => {
+            const content = (
+              <>
+                <span className="mover-top">
+                  <span>
+                    {m.name}
+                    {m.deleted && <span className="muted"> · deleted</span>}
+                  </span>
+                  <span className={`num ${tone(m.change)}`}>
+                    {signedMoney(m.change, currency, true)}
+                  </span>
                 </span>
-              </span>
-              <span className="mover-track">
-                <span
-                  className={m.change >= 0 ? "up" : "down"}
-                  style={{ width: `${(Math.abs(m.change) / moverMax) * 100}%` }}
-                />
-              </span>
-            </Link>
-          ))}
+                <span className="mover-track">
+                  <span
+                    className={m.change >= 0 ? "up" : "down"}
+                    style={{ width: `${(Math.abs(m.change) / moverMax) * 100}%` }}
+                  />
+                </span>
+              </>
+            );
+            return m.deleted ? (
+              <div key={m.id} className="mover">
+                {content}
+              </div>
+            ) : (
+              <Link key={m.id} href={`/accounts/${m.id}`} className="mover">
+                {content}
+              </Link>
+            );
+          })}
         </div>
       ) : (
         <p className="muted">No balances changed this month.</p>

@@ -9,7 +9,7 @@ const SESSION_COOKIE = "argos_session";
 const SESSION_DAYS = 90;
 const DAY_MS = 86_400_000;
 
-const origin = process.env.ARGOS_ORIGIN ?? "http://localhost:5173";
+const origin = process.env.ARGOS_ORIGIN ?? "http://127.0.0.1:5173";
 const secure = origin.startsWith("https://");
 const devLoginEmail = process.env.ARGOS_DEV_LOGIN_EMAIL;
 
@@ -27,6 +27,14 @@ const google =
     : null;
 
 export type AuthEnv = { Variables: { userId: string } };
+
+/** Rejects writes that don't come from the app's own origin. */
+export const sameOrigin: MiddlewareHandler = async (c, next) => {
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("origin") !== origin) {
+    return c.json({ error: "Cross-site request refused." }, 403);
+  }
+  await next();
+};
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -91,14 +99,28 @@ auth.get("/callback", async (c) => {
   deleteCookie(c, "argos_oauth_verifier", { path: "/" });
   if (!state || !code || !verifier || state !== expected) return c.redirect("/?signin=failed");
 
-  let claims: { email?: string; email_verified?: boolean; name?: string; picture?: string };
+  let claims: {
+    aud?: string;
+    iss?: string;
+    exp?: number;
+    email?: string;
+    email_verified?: boolean;
+    name?: string;
+    picture?: string;
+  };
   try {
+    // The token comes straight from Google's token endpoint, so its claims are trusted
+    // after checking it was issued to this app and hasn't expired.
     const tokens = await google.validateAuthorizationCode(code, verifier);
     claims = decodeIdToken(tokens.idToken()) as typeof claims;
   } catch {
     return c.redirect("/?signin=failed");
   }
-  if (!claims.email || !claims.email_verified) return c.redirect("/?signin=failed");
+  const issuedHere =
+    claims.aud === process.env.GOOGLE_CLIENT_ID &&
+    (claims.iss === "https://accounts.google.com" || claims.iss === "accounts.google.com") &&
+    (claims.exp ?? 0) * 1000 > Date.now();
+  if (!issuedHere || !claims.email || !claims.email_verified) return c.redirect("/?signin=failed");
 
   const user = db.prepare("SELECT id FROM users WHERE email = ?").get(claims.email) as
     | { id: string }

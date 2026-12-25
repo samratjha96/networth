@@ -18,6 +18,8 @@ db.exec(`
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
     name TEXT NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
+    -- Net worth is reported in this currency; accounts in others are shown but not summed.
+    currency TEXT NOT NULL DEFAULT 'USD',
     created_at TEXT NOT NULL
   );
 

@@ -18,9 +18,10 @@ export function App() {
   const { range } = usePrefs();
   const [open, setOpen] = useState<Open>(null);
   const accounts = portfolioQuery.data;
+  const currency = me.data?.currency;
   const portfolio = useMemo(
-    () => (accounts ? buildPortfolio(accounts, range) : null),
-    [accounts, range],
+    () => (accounts && currency ? buildPortfolio(accounts, currency, range) : null),
+    [accounts, currency, range],
   );
 
   if (me.error instanceof ApiError && me.error.status === 401) return <SignIn />;

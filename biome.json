@@ -1,14 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": [
-      "**",
-      "!dist",
-      "!ideas",
-      "!planning",
-      "!data",
-      "!**/*.md"
-    ]
+    "includes": ["**", "!dist", "!ideas", "!planning", "!data", "!**/*.md"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -39,9 +32,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "**/*.css"
-      ],
+      "includes": ["**/*.css"],
       "linter": {
         "rules": {
           "style": {

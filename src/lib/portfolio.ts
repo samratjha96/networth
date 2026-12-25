@@ -26,13 +26,16 @@ export function valueAt(points: Point[], t: number): number | null {
   return value;
 }
 
-export const balancePoints = (account: Account): Point[] =>
-  account.balances.map((b) => ({ t: Date.parse(b.recordedAt), value: b.value }));
+/** Recorded balances up to now. The API rejects future dates; this keeps totals honest regardless. */
+export const balancePoints = (account: Account, now = Date.now()): Point[] =>
+  account.balances
+    .map((b) => ({ t: Date.parse(b.recordedAt), value: b.value }))
+    .filter((p) => p.t <= now);
 
 /** Net worth after every recorded change. Deleted accounts count until they were deleted. */
-export function netWorthPoints(accounts: Account[]): Point[] {
+export function netWorthPoints(accounts: Account[], now = Date.now()): Point[] {
   const series = accounts.map((a) => ({
-    points: balancePoints(a),
+    points: balancePoints(a, now),
     deletedAt: a.deletedAt ? Date.parse(a.deletedAt) : Infinity,
   }));
   const times = new Set<number>();
@@ -98,26 +101,20 @@ export interface PortfolioView {
   lastUpdated: string | null;
 }
 
-export function primaryCurrency(accounts: Account[]): Currency {
-  const counts = new Map<Currency, number>();
-  for (const a of accounts)
-    if (!a.deletedAt) counts.set(a.currency, (counts.get(a.currency) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "USD";
-}
-
+/** Totals use the user's reporting currency; accounts in other currencies are shown but not summed. */
 export function buildPortfolio(
   accounts: Account[],
+  currency: Currency,
   range: RangeKey,
   now = Date.now(),
 ): PortfolioView {
-  const currency = primaryCurrency(accounts);
   const counted = accounts.filter((a) => a.currency === currency);
-  const netWorth = netWorthPoints(counted);
+  const netWorth = netWorthPoints(counted, now);
   const start = rangeStart(range, netWorth, now);
   const views = accounts
     .filter((a) => !a.deletedAt)
     .map((account): AccountView => {
-      const points = balancePoints(account);
+      const points = balancePoints(account, now);
       return {
         account,
         points,
@@ -151,7 +148,7 @@ export interface MonthView {
   change: number;
   pct: number | null;
   updates: number;
-  movers: { id: string; name: string; change: number }[];
+  movers: { id: string; name: string; deleted: boolean; change: number }[];
 }
 
 const monthKey = (t: number) => {
@@ -163,10 +160,13 @@ const monthEnd = (ym: string) => {
   return new Date(y, m, 1).getTime() - 1;
 };
 
-export function buildMonths(accounts: Account[], now = Date.now()): MonthView[] {
-  const currency = primaryCurrency(accounts);
+export function buildMonths(
+  accounts: Account[],
+  currency: Currency,
+  now = Date.now(),
+): MonthView[] {
   const counted = accounts.filter((a) => a.currency === currency);
-  const netWorth = netWorthPoints(counted);
+  const netWorth = netWorthPoints(counted, now);
   if (!netWorth.length) return [];
   const months: string[] = [];
   const [y0, m0] = monthKey(netWorth[0].t).split("-").map(Number);
@@ -175,7 +175,7 @@ export function buildMonths(accounts: Account[], now = Date.now()): MonthView[] 
   }
   const perAccount = counted.map((a) => ({
     a,
-    points: balancePoints(a),
+    points: balancePoints(a, now),
     deletedAt: a.deletedAt ? Date.parse(a.deletedAt) : Infinity,
   }));
   const at = (s: (typeof perAccount)[number], t: number) =>
@@ -199,6 +199,7 @@ export function buildMonths(accounts: Account[], now = Date.now()): MonthView[] 
         .map((s) => ({
           id: s.a.id,
           name: s.a.name,
+          deleted: s.a.deletedAt !== null,
           change: at(s, endT) - (prevT === null ? 0 : at(s, prevT)),
         }))
         .filter((m) => Math.abs(m.change) >= 0.005)

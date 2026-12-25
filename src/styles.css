@@ -315,6 +315,19 @@ button:disabled {
 .menu [aria-checked="true"] {
   background: var(--line);
 }
+.menu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+}
+.menu-row select {
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 4px 6px;
+}
 .menu-label {
   padding: 8px 10px;
   font-size: 12px;

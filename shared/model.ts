@@ -28,6 +28,7 @@ export interface Me {
   email: string;
   name: string;
   avatarUrl: string;
+  currency: Currency;
 }
 
 export interface AccountInput {
