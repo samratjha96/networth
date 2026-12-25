@@ -1,12 +1,12 @@
 /**
  * Standing inputs: values are edited where they are shown. They look like text with a
  * faint underline, become editable on tap, and save when focus leaves (or on Enter).
+ * A field saves only if you changed it from what it showed when you started editing.
  */
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import type { Currency } from "../../shared/model.ts";
-import { useAddBalance, useEditBalance } from "../lib/api.ts";
+import type { Account, Currency } from "../../shared/model.ts";
+import { queryClient, useAddBalance, useEditBalance } from "../lib/api.ts";
 import { compactMoney, money, shortDate } from "../lib/format.ts";
-import type { AccountView } from "../lib/portfolio.ts";
 
 /** Accepts 1234.56 and 1,234.56. Rejects ambiguous commas such as 12,50 instead of guessing. */
 export function parseAmount(text: string) {
@@ -33,29 +33,39 @@ function useStatus() {
     try {
       await save();
       setStatus("saved");
-      return true;
     } catch (e) {
       setStatus("error");
       setError((e as Error).message);
-      return false;
     }
   };
   return { status, error, run };
 }
-
-const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>, reset: () => void) => {
-  if (e.key === "Enter") e.currentTarget.blur();
-  if (e.key === "Escape") {
-    reset();
-    requestAnimationFrame(() => e.currentTarget?.blur());
-  }
-};
 
 function StatusMark({ status, error }: { status: Status; error: string | null }) {
   if (status === "saving") return <span className="inline-status muted">Saving…</span>;
   if (status === "saved") return <span className="inline-status gain">Saved</span>;
   if (status === "error") return <span className="inline-status loss">{error}</span>;
   return null;
+}
+
+/** Enter saves by leaving the field; Escape leaves it without saving. */
+function useEditKeys() {
+  const cancelled = useRef(false);
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    if (e.key === "Enter") input.blur();
+    if (e.key === "Escape") {
+      cancelled.current = true;
+      input.blur();
+    }
+  };
+  /** True once per blur if Escape was pressed. */
+  const wasCancelled = () => {
+    const value = cancelled.current;
+    cancelled.current = false;
+    return value;
+  };
+  return { onKeyDown, wasCancelled };
 }
 
 interface AmountProps {
@@ -83,23 +93,14 @@ export function AmountInput({
 }: AmountProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
+  const original = useRef(0);
+  const dirty = useRef(false);
+  const keys = useEditKeys();
   const { status, error, run } = useStatus();
+  const typed = isDebt ? Math.abs(value) : value;
   const shown = editing
     ? text
     : (compact ? compactMoney : money)(value, currency).replace("-", "−");
-  const typed = isDebt ? Math.abs(value) : value;
-
-  const reset = () => {
-    setText(String(typed));
-    onDraft?.(null);
-  };
-  const commit = async () => {
-    setEditing(false);
-    const amount = parseAmount(text);
-    onDraft?.(null);
-    if (amount === null || amount === typed) return;
-    await run(() => onCommit(amount));
-  };
 
   return (
     <span className={`inline-field ${className} ${isDebt || value < 0 ? "loss" : ""} ${status}`}>
@@ -109,21 +110,33 @@ export function AmountInput({
         autoComplete="off"
         enterKeyHint="done"
         aria-label={label}
-        aria-invalid={editing && parseAmount(text) === null}
+        aria-invalid={editing && dirty.current && parseAmount(text) === null}
         value={shown}
         style={{ width: `${Math.max(shown.length, 3) + 0.4}ch` }}
         onFocus={(e) => {
+          original.current = typed;
+          dirty.current = false;
           setEditing(true);
           setText(String(typed));
-          requestAnimationFrame(() => e.target.select());
+          const input = e.target;
+          requestAnimationFrame(() => input.select());
         }}
         onChange={(e) => {
+          dirty.current = true;
           setText(e.target.value);
           const amount = parseAmount(e.target.value);
           onDraft?.(amount === null ? null : isDebt ? -Math.abs(amount) : amount);
         }}
-        onKeyDown={(e) => blurOnEnter(e, reset)}
-        onBlur={() => void commit()}
+        onKeyDown={keys.onKeyDown}
+        onBlur={(e) => {
+          setEditing(false);
+          onDraft?.(null);
+          const cancelled = keys.wasCancelled();
+          // Read the field itself, not state, so a blur right after typing sees the final text.
+          const amount = parseAmount(e.currentTarget.value);
+          if (cancelled || !dirty.current || amount === null || amount === original.current) return;
+          void run(() => onCommit(amount));
+        }}
       />
       <StatusMark status={status} error={error} />
     </span>
@@ -142,30 +155,32 @@ export function TextInput({
   className?: string;
   onCommit: (text: string) => Promise<unknown>;
 }) {
+  const [editing, setEditing] = useState(false);
   const [text, setText] = useState(value);
+  const original = useRef(value);
+  const keys = useEditKeys();
   const { status, error, run } = useStatus();
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focused.current) setText(value);
-  }, [value]);
+  const shown = editing ? text : value;
   return (
     <span className={`inline-field ${className} ${status}`}>
       <input
         className="inline-input"
         aria-label={label}
-        value={text}
+        value={shown}
         maxLength={100}
-        style={{ width: `${Math.max(text.length, 4) + 1}ch` }}
+        style={{ width: `${Math.max(shown.length, 4) + 1}ch` }}
         onFocus={() => {
-          focused.current = true;
+          original.current = value;
+          setText(value);
+          setEditing(true);
         }}
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => blurOnEnter(e, () => setText(value))}
-        onBlur={() => {
-          focused.current = false;
-          const next = text.trim();
-          if (!next) return setText(value);
-          if (next !== value) void run(() => onCommit(next));
+        onKeyDown={keys.onKeyDown}
+        onBlur={(e) => {
+          setEditing(false);
+          const next = e.currentTarget.value.trim();
+          if (keys.wasCancelled() || !next || next === original.current) return;
+          void run(() => onCommit(next));
         }}
       />
       <StatusMark status={status} error={error} />
@@ -199,15 +214,21 @@ export function SelectInput<T extends string>({
   );
 }
 
-const localDate = (iso: string) => {
+export const localDate = (iso: string) => {
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/**
- * A date shown as readable text. The native date picker sits invisibly on top, so
- * tapping the text opens it. Moving to today records the current time; another day, local noon.
- */
+/** Today means now; another day is recorded at local noon. */
+export const recordedAtFor = (date: string) =>
+  date === localDate(new Date().toISOString())
+    ? new Date().toISOString()
+    : new Date(`${date}T12:00:00`).toISOString();
+
+export const dateLabel = (iso: string) =>
+  shortDate(iso, new Date(iso).getFullYear() !== new Date().getFullYear());
+
+/** A date shown as readable text. The native date picker sits invisibly on top. */
 export function DateInput({
   value,
   label,
@@ -218,23 +239,18 @@ export function DateInput({
   onCommit: (iso: string) => Promise<unknown>;
 }) {
   const { status, error, run } = useStatus();
-  const today = localDate(new Date().toISOString());
   return (
     <span className={`inline-field inline-date ${status}`}>
-      <span className="inline-date-text">
-        {shortDate(value, new Date(value).getFullYear() !== new Date().getFullYear())}
-      </span>
+      <span className="inline-date-text">{dateLabel(value)}</span>
       <input
         type="date"
         aria-label={label}
         value={localDate(value)}
-        max={today}
+        max={localDate(new Date().toISOString())}
         onChange={(e) => {
           const date = e.target.value;
           if (!date || date === localDate(value)) return;
-          const iso =
-            date === today ? new Date().toISOString() : new Date(`${date}T12:00:00`).toISOString();
-          void run(() => onCommit(iso));
+          void run(() => onCommit(recordedAtFor(date)));
         }}
       />
       <StatusMark status={status} error={error} />
@@ -246,11 +262,13 @@ export function DateInput({
 export function ConfirmButton({
   label,
   confirm,
+  accessibleLabel,
   className = "",
   onConfirm,
 }: {
   label: string;
   confirm: string;
+  accessibleLabel?: string;
   className?: string;
   onConfirm: () => Promise<unknown>;
 }) {
@@ -264,7 +282,7 @@ export function ConfirmButton({
     <button
       type="button"
       className={`confirm-button ${armed ? "armed" : ""} ${className}`}
-      aria-label={armed ? confirm : label}
+      aria-label={armed ? confirm : (accessibleLabel ?? label)}
       onClick={() => (armed ? void onConfirm() : setArmed(true))}
     >
       {armed ? confirm : label}
@@ -273,20 +291,37 @@ export function ConfirmButton({
 }
 
 const localDay = (t: number) => new Date(t).toDateString();
+const pending = new Map<string, Promise<unknown>>();
+
+function latestAccount(id: string): Account | undefined {
+  for (const [, data] of queryClient.getQueriesData<Account[]>({ queryKey: ["portfolio"] })) {
+    const account = data?.find((a) => a.id === id);
+    if (account) return account;
+  }
+  return undefined;
+}
 
 /**
- * Saves a new balance for an account. A second change on the same day corrects
- * today's entry instead of adding another one.
+ * Saves a new balance for an account. Saves for one account run one at a time, each
+ * reading the data the previous save refreshed. A second change on the same day
+ * corrects today's entry instead of adding another one.
  */
-export function useSaveBalance(view: AccountView | undefined) {
+export function useSaveBalance(accountId: string | undefined) {
   const add = useAddBalance();
   const edit = useEditBalance();
-  return async (amount: number) => {
-    if (!view) return;
-    const last = view.account.balances.at(-1);
-    if (last && localDay(Date.parse(last.recordedAt)) === localDay(Date.now())) {
-      return edit.mutateAsync({ id: last.id, value: amount, recordedAt: last.recordedAt });
-    }
-    return add.mutateAsync({ accountId: view.account.id, value: amount });
+  return (amount: number) => {
+    if (!accountId) return Promise.resolve();
+    const previous = pending.get(accountId) ?? Promise.resolve();
+    const next = previous
+      .catch(() => undefined)
+      .then(() => {
+        const last = latestAccount(accountId)?.balances.at(-1);
+        if (last && localDay(Date.parse(last.recordedAt)) === localDay(Date.now())) {
+          return edit.mutateAsync({ id: last.id, value: amount });
+        }
+        return add.mutateAsync({ accountId, value: amount });
+      });
+    pending.set(accountId, next);
+    return next;
   };
 }

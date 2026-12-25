@@ -80,8 +80,14 @@ class DemoError extends Error {
   }
 }
 
-const signed = (amount: number, isDebt: boolean) =>
-  Math.round((isDebt ? -Math.abs(amount) : amount) * 100) / 100;
+// Same validation, rounding and signing as the server.
+function signed(input: unknown, isDebt: boolean) {
+  const amount = typeof input === "number" ? input : Number.NaN;
+  if (!Number.isFinite(amount) || Math.abs(amount) > 1e12)
+    throw new DemoError("Enter a valid amount.", 400);
+  const rounded = Math.round(amount * 100) / 100;
+  return isDebt ? -Math.abs(rounded) : rounded;
+}
 
 function recordedAt(value: unknown) {
   if (value === undefined || value === null) return new Date().toISOString();
@@ -132,13 +138,14 @@ export function demoRequest(method: string, path: string, body?: Record<string, 
         deletedAt: null,
         balances: [],
       };
-      insertBalance(account, at, signed(Number(body?.balance), isDebt));
+      insertBalance(account, at, signed(body?.balance, isDebt));
       accounts = [...accounts, account];
       return { id: account.id };
     }
     case "PATCH /accounts/:id": {
       const account = active(id);
-      const isDebt = Boolean(body?.isDebt);
+      const type = (body?.type ?? account.type) as AccountType;
+      const isDebt = (DEBT_TYPES as readonly string[]).includes(type);
       if (isDebt !== account.isDebt) {
         account.balances = account.balances.map((b) => ({
           ...b,
@@ -146,9 +153,9 @@ export function demoRequest(method: string, path: string, body?: Record<string, 
         }));
       }
       Object.assign(account, {
-        name: body?.name,
-        type: body?.type,
-        currency: body?.currency,
+        name: body?.name ?? account.name,
+        type,
+        currency: body?.currency ?? account.currency,
         isDebt,
       });
       return undefined;
@@ -158,11 +165,7 @@ export function demoRequest(method: string, path: string, body?: Record<string, 
       return undefined;
     case "POST /accounts/:id/balances": {
       const account = active(id);
-      insertBalance(
-        account,
-        recordedAt(body?.recordedAt),
-        signed(Number(body?.value), account.isDebt),
-      );
+      insertBalance(account, recordedAt(body?.recordedAt), signed(body?.value, account.isDebt));
       return undefined;
     }
     case "PATCH /balances/:id":
@@ -173,16 +176,16 @@ export function demoRequest(method: string, path: string, body?: Record<string, 
         account.balances = account.balances.filter((b) => b.id !== id);
         return undefined;
       }
-      const at = recordedAt(body?.recordedAt);
+      // Partial update, like the server: unsent fields keep their stored value.
+      const current = account.balances.find((b) => b.id === id);
+      if (!current) throw new DemoError("Not found.", 404);
+      const at = body?.recordedAt === undefined ? current.recordedAt : recordedAt(body.recordedAt);
+      const value = body?.value === undefined ? current.value : signed(body.value, account.isDebt);
       if (account.balances.some((b) => b.recordedAt === at && b.id !== id)) {
         throw new DemoError("There's already an update at that time.", 409);
       }
       account.balances = account.balances
-        .map((b) =>
-          b.id === id
-            ? { ...b, recordedAt: at, value: signed(Number(body?.value), account.isDebt) }
-            : b,
-        )
+        .map((b) => (b.id === id ? { ...b, recordedAt: at, value } : b))
         .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
       return undefined;
     }

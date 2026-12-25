@@ -968,3 +968,15 @@ button:disabled {
   color: var(--bg);
   font-weight: 600;
 }
+
+.new-entry .inline-field:nth-child(2) {
+  justify-self: stretch;
+}
+.new-entry .new-amount {
+  width: 100%;
+  text-align: right;
+}
+.new-entry .new-amount::placeholder {
+  color: var(--muted);
+  font-family: var(--sans);
+}

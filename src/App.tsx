@@ -24,7 +24,7 @@ const useOnline = () =>
 
 export function App() {
   const me = useMe();
-  const portfolioQuery = usePortfolio(me.isSuccess);
+  const portfolioQuery = usePortfolio(me.data?.id);
   const { range } = usePrefs();
   const online = useOnline();
   const accounts = portfolioQuery.data;

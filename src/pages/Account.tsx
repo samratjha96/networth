@@ -1,28 +1,30 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import {
-  ACCOUNT_TYPES,
-  type AccountType,
-  CURRENCIES,
-  type Currency,
-  DEBT_TYPES,
-} from "../../shared/model.ts";
+import { ACCOUNT_TYPES, type AccountType, CURRENCIES, type Currency } from "../../shared/model.ts";
 import { Chart } from "../components/Chart.tsx";
 import {
   AmountInput,
   ConfirmButton,
   DateInput,
+  dateLabel,
+  localDate,
+  parseAmount,
+  recordedAtFor,
   SelectInput,
   TextInput,
   useSaveBalance,
 } from "../components/inline.tsx";
 import { ChartControls, Pill, TopBar } from "../components/ui.tsx";
-import { useDeleteAccount, useDeleteBalance, useEditAccount, useEditBalance } from "../lib/api.ts";
+import {
+  useAddBalance,
+  useDeleteAccount,
+  useDeleteBalance,
+  useEditAccount,
+  useEditBalance,
+} from "../lib/api.ts";
 import { useIsDesktop } from "../lib/media.ts";
 import { growth as growthOf, type PortfolioView, RANGES } from "../lib/portfolio.ts";
 import { usePrefs } from "../lib/prefs.ts";
-
-const isDebtType = (type: AccountType) => (DEBT_TYPES as readonly string[]).includes(type);
 
 export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: string }) {
   const { range, chartStyle } = usePrefs();
@@ -35,7 +37,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
   const remove = useDeleteAccount();
   const editBalance = useEditBalance();
   const removeBalance = useDeleteBalance();
-  const saveBalance = useSaveBalance(view);
+  const saveBalance = useSaveBalance(view?.account.id);
 
   // While a new balance is typed, the chart and growth show it as the latest point.
   const points = useMemo(
@@ -63,16 +65,9 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
     view.inTotal && portfolio.growth.current > 0 && !account.isDebt
       ? view.growth.current / portfolio.growth.current
       : null;
-  const saveAccount = (patch: Partial<{ name: string; type: AccountType; currency: Currency }>) => {
-    const type = patch.type ?? account.type;
-    return edit.mutateAsync({
-      id: account.id,
-      name: patch.name ?? account.name,
-      type,
-      isDebt: isDebtType(type),
-      currency: patch.currency ?? account.currency,
-    });
-  };
+  // Sends only the changed field; the server merges it and derives asset or debt from the type.
+  const saveAccount = (patch: Partial<{ name: string; type: AccountType; currency: Currency }>) =>
+    edit.mutateAsync({ id: account.id, ...patch });
 
   return (
     <main className="page">
@@ -126,6 +121,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
 
       <h2 className="section-title">History</h2>
       <div className="history">
+        <NewEntryRow accountId={account.id} isDebt={account.isDebt} />
         {(showAll ? history : history.slice(0, 10)).map((b, i) => {
           const previous = history[i + 1];
           const change = previous ? b.value - previous.value : 0;
@@ -133,23 +129,15 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
             <div key={b.id} className="history-row">
               <DateInput
                 value={b.recordedAt}
-                label="Date"
-                onCommit={(recordedAt) =>
-                  editBalance.mutateAsync({
-                    id: b.id,
-                    value: account.isDebt ? Math.abs(b.value) : b.value,
-                    recordedAt,
-                  })
-                }
+                label={`Date of the ${dateLabel(b.recordedAt)} update`}
+                onCommit={(recordedAt) => editBalance.mutateAsync({ id: b.id, recordedAt })}
               />
               <AmountInput
                 value={b.value}
                 currency={account.currency}
                 isDebt={account.isDebt}
-                label={`Balance on ${b.recordedAt.slice(0, 10)}`}
-                onCommit={(value) =>
-                  editBalance.mutateAsync({ id: b.id, value, recordedAt: b.recordedAt })
-                }
+                label={`Balance on ${dateLabel(b.recordedAt)}`}
+                onCommit={(value) => editBalance.mutateAsync({ id: b.id, value })}
               />
               {previous ? (
                 <Pill
@@ -167,6 +155,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
               <ConfirmButton
                 label="×"
                 confirm="Delete"
+                accessibleLabel={`Delete the ${dateLabel(b.recordedAt)} update`}
                 className="row-delete"
                 onConfirm={() => removeBalance.mutateAsync(b.id)}
               />
@@ -195,5 +184,56 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
         }}
       />
     </main>
+  );
+}
+
+/** A blank row at the top of the history for recording a balance on any past day. */
+function NewEntryRow({ accountId, isDebt }: { accountId: string; isDebt: boolean }) {
+  const today = localDate(new Date().toISOString());
+  const [date, setDate] = useState(today);
+  const [text, setText] = useState("");
+  const add = useAddBalance();
+  const save = async () => {
+    const amount = parseAmount(text);
+    if (amount === null || add.isPending) return;
+    await add.mutateAsync({ accountId, value: amount, recordedAt: recordedAtFor(date) });
+    setText("");
+    setDate(today);
+  };
+  return (
+    <form
+      className="history-row new-entry"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <span className="inline-field inline-date">
+        <span className="inline-date-text">
+          {date === today ? "Today" : dateLabel(`${date}T12:00:00`)}
+        </span>
+        <input
+          type="date"
+          aria-label="Date of a new update"
+          value={date}
+          max={today}
+          onChange={(e) => setDate(e.target.value || today)}
+        />
+      </span>
+      <span className={`inline-field ${isDebt ? "loss" : ""}`}>
+        <input
+          className="inline-input num new-amount"
+          inputMode="decimal"
+          placeholder={isDebt ? "Add amount owed" : "Add a balance"}
+          aria-label="New update amount"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => void save()}
+        />
+        {add.error && <span className="inline-status loss">{add.error.message}</span>}
+      </span>
+      <span />
+      <span />
+    </form>
   );
 }

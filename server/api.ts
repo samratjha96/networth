@@ -210,17 +210,26 @@ api.post("/accounts", async (c) => {
   return c.json({ id }, 201);
 });
 
+// Partial update: only the fields sent change, merged with the current row inside the
+// transaction, so quick edits to different fields can't undo each other. A type change
+// decides asset or debt.
 api.patch("/accounts/:id", async (c) => {
-  const changes = parseAccount(await body(c));
+  const input = await body(c);
   transaction(() => {
     const current = ownedAccount(c.get("userId"), c.req.param("id"));
+    const next = parseAccount({
+      name: input.name ?? current.name,
+      type: input.type ?? current.type,
+      currency: input.currency ?? current.currency,
+      isDebt: (DEBT_TYPES as readonly string[]).includes((input.type ?? current.type) as string),
+    });
     db.prepare(
       "UPDATE accounts SET name = ?, type = ?, is_debt = ?, currency = ? WHERE id = ?",
-    ).run(changes.name, changes.type, changes.isDebt ? 1 : 0, changes.currency, current.id);
+    ).run(next.name, next.type, next.isDebt ? 1 : 0, next.currency, current.id);
     // Reclassifying keeps each balance's size: debts become negative, assets positive.
-    if (changes.isDebt !== Boolean(current.is_debt)) {
+    if (next.isDebt !== Boolean(current.is_debt)) {
       db.prepare(
-        `UPDATE balances SET value = ${changes.isDebt ? "-ABS(value)" : "ABS(value)"} WHERE account_id = ?`,
+        `UPDATE balances SET value = ${next.isDebt ? "-ABS(value)" : "ABS(value)"} WHERE account_id = ?`,
       ).run(current.id);
     }
   });
@@ -250,19 +259,22 @@ api.post("/accounts/:id/balances", async (c) => {
   return c.body(null, 204);
 });
 
+// Partial update: send the value, the time, or both. Unsent fields keep their stored value.
 api.patch("/balances/:id", async (c) => {
   const input = await body(c);
-  const amount = parseAmount(input.value);
-  const recordedAt = parseRecordedAt(input.recordedAt);
+  const amount = input.value === undefined ? undefined : parseAmount(input.value);
+  const recordedAt = input.recordedAt === undefined ? undefined : parseRecordedAt(input.recordedAt);
+  if (amount === undefined && recordedAt === undefined) throw bad("Send a value or a date.");
   transaction(() => {
     const current = ownedBalance(c.get("userId"), c.req.param("id"));
+    const at = recordedAt ?? current.recorded_at;
     const taken = db
       .prepare("SELECT 1 FROM balances WHERE account_id = ? AND recorded_at = ? AND id != ?")
-      .get(current.account_id, recordedAt, current.id);
+      .get(current.account_id, at, current.id);
     if (taken) throw conflict("There's already an update at that time.");
     db.prepare("UPDATE balances SET value = ?, recorded_at = ? WHERE id = ?").run(
-      signedFor(amount, Boolean(current.is_debt)),
-      recordedAt,
+      amount === undefined ? current.value : signedFor(amount, Boolean(current.is_debt)),
+      at,
       current.id,
     );
   });

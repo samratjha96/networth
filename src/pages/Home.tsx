@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { type AccountType, ASSET_TYPES, type Currency, DEBT_TYPES } from "../../shared/model.ts";
+import {
+  type AccountType,
+  ASSET_TYPES,
+  CURRENCIES,
+  type Currency,
+  DEBT_TYPES,
+} from "../../shared/model.ts";
 import { Chart } from "../components/Chart.tsx";
 import { parseAmount, SelectInput } from "../components/inline.tsx";
 import { AccountCard, ChartControls, Hero, Pill, TopBar } from "../components/ui.tsx";
@@ -139,11 +145,12 @@ export function Home({ portfolio }: { portfolio: PortfolioView }) {
 }
 
 /** An empty card you fill in place to add an account. */
-function NewAccountCard({ isDebt, currency }: { isDebt: boolean; currency: Currency }) {
+function NewAccountCard({ isDebt, currency: reporting }: { isDebt: boolean; currency: Currency }) {
   const types: readonly AccountType[] = isDebt ? DEBT_TYPES : ASSET_TYPES;
   const [name, setName] = useState("");
   const [type, setType] = useState<AccountType>(types[0]);
   const [text, setText] = useState("");
+  const [currency, setCurrency] = useState<Currency>(reporting);
   const add = useAddAccount();
   const amount = parseAmount(text);
   const ready = name.trim().length > 0 && amount !== null;
@@ -185,6 +192,12 @@ function NewAccountCard({ isDebt, currency }: { isDebt: boolean; currency: Curre
               />
             </span>
             <SelectInput value={type} options={types} label="Account type" onChange={setType} />
+            <SelectInput
+              value={currency}
+              options={CURRENCIES}
+              label="Currency"
+              onChange={setCurrency}
+            />
           </div>
           <button type="submit" className="add-button" disabled={!ready || add.isPending}>
             {add.isPending ? "Adding…" : "Add"}

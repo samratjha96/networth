@@ -135,7 +135,7 @@ export function ChartControls() {
 export function AccountCard({ view }: { view: AccountView }) {
   const { account, growth } = view;
   const [, navigate] = useLocation();
-  const save = useSaveBalance(view);
+  const save = useSaveBalance(account.id);
   const open = () => navigate(`/accounts/${account.id}`);
   return (
     // The card opens the account; its balance is a field you type over in place.
