@@ -1,22 +1,32 @@
-import { useMemo, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Route, Switch } from "wouter";
-import { AccountFormSheet, UpdateBalanceSheet } from "./components/sheets.tsx";
+import { DemoBar } from "./components/DemoBar.tsx";
 import { TabBar } from "./components/ui.tsx";
-import { ApiError, useMe, usePortfolio } from "./lib/api.ts";
-import { buildPortfolio, groupByType } from "./lib/portfolio.ts";
+import { isDemo, useMe, usePortfolio } from "./lib/api.ts";
+import { buildPortfolio } from "./lib/portfolio.ts";
 import { usePrefs } from "./lib/prefs.ts";
 import { AccountPage } from "./pages/Account.tsx";
 import { Home } from "./pages/Home.tsx";
 import { Months } from "./pages/Months.tsx";
-import { SignIn } from "./pages/SignIn.tsx";
 
-type Open = { kind: "add"; debt: boolean } | { kind: "update-all"; ids: string[] } | null;
+const useOnline = () =>
+  useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("online", onChange);
+      window.addEventListener("offline", onChange);
+      return () => {
+        window.removeEventListener("online", onChange);
+        window.removeEventListener("offline", onChange);
+      };
+    },
+    () => navigator.onLine,
+  );
 
 export function App() {
   const me = useMe();
-  const portfolioQuery = usePortfolio();
+  const portfolioQuery = usePortfolio(me.isSuccess);
   const { range } = usePrefs();
-  const [open, setOpen] = useState<Open>(null);
+  const online = useOnline();
   const accounts = portfolioQuery.data;
   const currency = me.data?.currency;
   const portfolio = useMemo(
@@ -24,7 +34,6 @@ export function App() {
     [accounts, currency, range],
   );
 
-  if (me.error instanceof ApiError && me.error.status === 401) return <SignIn />;
   const error = me.error ?? portfolioQuery.error;
   if (error) {
     return (
@@ -38,31 +47,17 @@ export function App() {
   }
   if (!portfolio || !accounts) return <main className="page center muted">Loading…</main>;
 
-  // Update all walks through every account in the order shown on the home screen,
-  // fixed when it opens so saving a balance can't reorder the walk.
-  const homeOrder = () =>
-    [
-      ...groupByType(portfolio.accounts.filter((v) => !v.account.isDebt)),
-      ...groupByType(portfolio.accounts.filter((v) => v.account.isDebt)),
-    ].flatMap((g) => g.list.map((v) => v.account.id));
-  const updateAll = () => {
-    const ids = homeOrder();
-    setOpen(ids.length ? { kind: "update-all", ids } : { kind: "add", debt: false });
-  };
-  const queue =
-    open?.kind === "update-all"
-      ? open.ids.flatMap((id) => portfolio.accounts.filter((v) => v.account.id === id))
-      : [];
-
   return (
     <>
+      {!online && (
+        <div className="notice-bar" role="status">
+          You're offline. Changes won't save until you reconnect.
+        </div>
+      )}
+      {isDemo(me.data) && <DemoBar />}
       <Switch>
         <Route path="/">
-          <Home
-            portfolio={portfolio}
-            onAddAccount={(debt) => setOpen({ kind: "add", debt })}
-            onUpdateAll={updateAll}
-          />
+          <Home portfolio={portfolio} />
         </Route>
         <Route path="/accounts/:id">
           {({ id }) => <AccountPage key={id} portfolio={portfolio} id={id} />}
@@ -74,13 +69,7 @@ export function App() {
           <main className="page center muted">Page not found.</main>
         </Route>
       </Switch>
-      <TabBar onUpdate={updateAll} />
-      {open?.kind === "add" && (
-        <AccountFormSheet defaultDebt={open.debt} onClose={() => setOpen(null)} />
-      )}
-      {open?.kind === "update-all" && queue.length > 0 && (
-        <UpdateBalanceSheet queue={queue} onClose={() => setOpen(null)} />
-      )}
+      <TabBar />
     </>
   );
 }

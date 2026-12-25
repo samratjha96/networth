@@ -9,6 +9,8 @@ One Node service serves the React app and a small JSON API. Data lives in a sing
 - **Accounts and balances.** Each update stores one balance entry. Debts are stored as negative values, so net worth is a sum.
 - **Net worth history is calculated, not stored.** The chart is built from balance entries. Deleting an account keeps its history, so past net worth never changes.
 - **Sign-in is Google only.** Only email addresses already in the `users` table can sign in.
+- **Signed-out visitors get a demo.** A sample portfolio lives in the browser (`src/lib/demo.ts`) and answers the same API calls with the same rules, so every screen and edit works. Nothing reaches the server.
+- **Values are edited where they are shown.** Balances, names, types, currencies and history dates are standing inputs that save when focus leaves. A second balance change on the same day corrects that day's entry.
 
 | Part    | Tool                                                         |
 | ------- | ------------------------------------------------------------ |

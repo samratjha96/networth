@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Account, AccountInput, Currency, Me } from "../../shared/model.ts";
+import { DEMO_ME, demoRequest } from "./demo.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -9,7 +10,19 @@ export class ApiError extends Error {
   }
 }
 
+/** Signed-out visitors get the demo portfolio; their calls never reach the server. */
+let demo = false;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (demo && !path.startsWith("/auth")) {
+    try {
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      return demoRequest(init?.method ?? "GET", path, body) as T;
+    } catch (error) {
+      const status = (error as { status?: number }).status ?? 500;
+      throw new ApiError((error as Error).message, status);
+    }
+  }
   const response = await fetch(`/api${path}`, {
     ...init,
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
@@ -38,11 +51,26 @@ export const queryClient = new QueryClient({
 });
 
 export const useMe = () =>
-  useQuery({ queryKey: ["me"], queryFn: () => request<Me>("/me"), retry: false });
+  useQuery({
+    queryKey: ["me"],
+    queryFn: async () => {
+      try {
+        return await request<Me>("/me");
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401)) throw error;
+        demo = true;
+        return DEMO_ME;
+      }
+    },
+    retry: false,
+  });
 
-export const usePortfolio = () =>
+export const isDemo = (me: Me | undefined) => me?.id === DEMO_ME.id;
+
+export const usePortfolio = (enabled: boolean) =>
   useQuery({
     queryKey: ["portfolio"],
+    enabled,
     queryFn: () => request<{ accounts: Account[] }>("/portfolio").then((r) => r.accounts),
   });
 

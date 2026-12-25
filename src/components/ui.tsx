@@ -1,11 +1,12 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { CURRENCIES, type Currency } from "../../shared/model.ts";
-import { signOut, useMe, useSetCurrency } from "../lib/api.ts";
-import { compactMoney, percent, signedMoney, splitMoney, tone } from "../lib/format.ts";
+import { isDemo, signOut, useMe, useSetCurrency } from "../lib/api.ts";
+import { percent, signedMoney, splitMoney, tone } from "../lib/format.ts";
 import { type AccountView, type Growth, RANGES } from "../lib/portfolio.ts";
 import { type ChartStyle, setPrefs, usePrefs } from "../lib/prefs.ts";
 import { Spark } from "./Chart.tsx";
+import { AmountInput, useSaveBalance } from "./inline.tsx";
 
 export function Pill({
   growth,
@@ -133,57 +134,36 @@ export function ChartControls() {
 
 export function AccountCard({ view }: { view: AccountView }) {
   const { account, growth } = view;
+  const [, navigate] = useLocation();
+  const save = useSaveBalance(view);
+  const open = () => navigate(`/accounts/${account.id}`);
   return (
-    <Link href={`/accounts/${account.id}`} className="card account-card">
-      <div className="account-card-name">{account.name}</div>
+    // The card opens the account; its balance is a field you type over in place.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the name link is the keyboard path to the account
+    // biome-ignore lint/a11y/noStaticElementInteractions: same as above
+    <div
+      className="card account-card"
+      onClick={(e) => (e.target as HTMLElement).closest("input, a") || open()}
+    >
+      <Link href={`/accounts/${account.id}`} className="account-card-name">
+        {account.name}
+      </Link>
       <div className="account-card-row">
-        <span className={`account-card-balance num ${growth.current < 0 ? "loss" : ""}`}>
-          {growth.current < 0 ? "−" : ""}
-          {compactMoney(Math.abs(growth.current), account.currency)}
-        </span>
+        <AmountInput
+          className="account-card-balance"
+          value={growth.current}
+          currency={account.currency}
+          isDebt={account.isDebt}
+          label={`${account.name} balance`}
+          compact
+          onCommit={save}
+        />
         <Pill growth={growth} currency={account.currency} />
       </div>
       {!view.inTotal && <div className="account-card-note">Not in total · {account.currency}</div>}
       <div className="account-card-spark">
         <Spark points={view.rangePoints} />
       </div>
-    </Link>
-  );
-}
-
-export function Sheet({
-  title,
-  onClose,
-  action,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    document.body.classList.add("sheet-open");
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.classList.remove("sheet-open");
-    };
-  }, [onClose]);
-  return (
-    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <section className="sheet" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="grabber" />
-        <header className="sheet-head">
-          <button type="button" className="text-button muted" onClick={onClose}>
-            Cancel
-          </button>
-          <h2>{title}</h2>
-          <span className="sheet-action">{action}</span>
-        </header>
-        {children}
-      </section>
     </div>
   );
 }
@@ -192,6 +172,7 @@ export function Avatar() {
   const { data: me } = useMe();
   const setCurrency = useSetCurrency();
   const [open, setOpen] = useState(false);
+  if (isDemo(me)) return null;
   const initials = (me?.name || me?.email || "?")
     .split(/[\s@.]+/)
     .slice(0, 2)
@@ -252,7 +233,7 @@ export function TopBar({ title, back }: { title?: string; back?: boolean }) {
   );
 }
 
-export function TabBar({ onUpdate }: { onUpdate: () => void }) {
+export function TabBar() {
   const [location] = useLocation();
   return (
     <nav className="tabbar" aria-label="Main">
@@ -269,17 +250,6 @@ export function TabBar({ onUpdate }: { onUpdate: () => void }) {
         </svg>
         <span>Net worth</span>
       </Link>
-      <button type="button" className="update-button" onClick={onUpdate}>
-        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 5v14M5 12h14"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        </svg>
-        Update
-      </button>
       <Link href="/months" className={`tab ${location === "/months" ? "on" : ""}`}>
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <path
