@@ -68,7 +68,7 @@ export function App() {
           {({ id }) => <AccountPage key={id} portfolio={portfolio} id={id} />}
         </Route>
         <Route path="/months">
-          <Months accounts={accounts} currency={portfolio.currency} />
+          <Months key={portfolio.currency} accounts={accounts} currency={portfolio.currency} />
         </Route>
         <Route>
           <main className="page center muted">Page not found.</main>

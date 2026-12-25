@@ -96,7 +96,8 @@ function parseRecordedAt(value: unknown) {
   const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
   if (!Number.isFinite(time)) throw bad("Enter a valid date.");
   if (time > Date.now() + CLOCK_SKEW_MS) throw bad("The date can't be in the future.");
-  return new Date(time).toISOString();
+  // Within the allowed clock skew, record it as now so nothing is ever stored in the future.
+  return new Date(Math.min(time, Date.now())).toISOString();
 }
 
 // Debts are stored negative and assets as entered, so sums are net worth.

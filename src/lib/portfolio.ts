@@ -120,7 +120,7 @@ export function buildPortfolio(
         points,
         rangePoints: inRange(points, start),
         growth: growth(points, start),
-        updatedAt: account.balances.at(-1)?.recordedAt ?? null,
+        updatedAt: points.length ? new Date(points[points.length - 1].t).toISOString() : null,
         inTotal: account.currency === currency,
       };
     });
