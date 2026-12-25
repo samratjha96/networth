@@ -1,43 +1,12 @@
-import { defineConfig, loadEnv } from "vite";
-import react from "@vitejs/plugin-react-swc";
-import path from "path";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
-  const isProd = mode === "production";
-  process.env.NODE_ENV = isProd ? "production" : "development";
-
-  return {
-    server: {
-      host: "::",
-      port: 8080,
-    },
-    plugins: [react()].filter(Boolean),
-    resolve: {
-      alias: {
-        "@": path.resolve(__dirname, "./src"),
-      },
-    },
-    define: {
-      "process.env.NODE_ENV": JSON.stringify(process.env.NODE_ENV),
-    },
-    esbuild: {
-      pure: isProd
-        ? [
-            "console.log",
-            "console.info",
-            "console.debug",
-            // Keep error and warning logs for debugging
-            // 'console.warn',
-            // 'console.error',
-            "console.trace",
-          ]
-        : [],
-      logLevel: "error",
-    },
-    build: {
-      minify: isProd,
-      drop: isProd ? ["debugger"] : [], // Keep console logs for debugging
-    },
-  };
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    host: "127.0.0.1",
+    port: 5173,
+    proxy: { "/api": "http://127.0.0.1:3000" },
+  },
+  build: { outDir: "dist/client", emptyOutDir: true },
 });

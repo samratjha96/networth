@@ -1,56 +1,85 @@
-import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { AuthProvider } from "@/components/AuthProvider";
-import Index from "./pages/Index";
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
-import { AppDataProvider } from "@/contexts/AppDataContext";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { ConnectionStatusMonitor } from "@/components/ConnectionStatusMonitor";
-import { AuthDebugger } from "@/components/AuthDebugger";
+import { useMemo, useState } from "react";
+import { Route, Switch } from "wouter";
+import { AccountFormSheet, UpdateBalanceSheet } from "./components/sheets.tsx";
+import { TabBar } from "./components/ui.tsx";
+import { ApiError, useMe, usePortfolio } from "./lib/api.ts";
+import { buildPortfolio, groupByType } from "./lib/portfolio.ts";
+import { usePrefs } from "./lib/prefs.ts";
+import { AccountPage } from "./pages/Account.tsx";
+import { Home } from "./pages/Home.tsx";
+import { Months } from "./pages/Months.tsx";
+import { SignIn } from "./pages/SignIn.tsx";
 
-// Create the QueryClient instance
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // Don't refetch on window focus for better user experience
-      refetchOnWindowFocus: false,
-      // Cache data for longer to reduce unnecessary loading
-      staleTime: 5 * 60 * 1000, // 5 minutes
-      retry: 1,
-    },
-  },
-});
+type Open = { kind: "add"; debt: boolean } | { kind: "update-all"; ids: string[] } | null;
 
-// App content with routes
-function AppContent() {
+export function App() {
+  const me = useMe();
+  const portfolioQuery = usePortfolio();
+  const { range } = usePrefs();
+  const [open, setOpen] = useState<Open>(null);
+  const accounts = portfolioQuery.data;
+  const portfolio = useMemo(
+    () => (accounts ? buildPortfolio(accounts, range) : null),
+    [accounts, range],
+  );
+
+  if (me.error instanceof ApiError && me.error.status === 401) return <SignIn />;
+  const error = me.error ?? portfolioQuery.error;
+  if (error) {
+    return (
+      <main className="page center">
+        <p>{error.message}</p>
+        <button type="button" className="button" onClick={() => window.location.reload()}>
+          Try again
+        </button>
+      </main>
+    );
+  }
+  if (!portfolio || !accounts) return <main className="page center muted">Loading…</main>;
+
+  // Update all walks through every account in the order shown on the home screen,
+  // fixed when it opens so saving a balance can't reorder the walk.
+  const homeOrder = () =>
+    [
+      ...groupByType(portfolio.accounts.filter((v) => !v.account.isDebt)),
+      ...groupByType(portfolio.accounts.filter((v) => v.account.isDebt)),
+    ].flatMap((g) => g.list.map((v) => v.account.id));
+  const updateAll = () => {
+    const ids = homeOrder();
+    setOpen(ids.length ? { kind: "update-all", ids } : { kind: "add", debt: false });
+  };
+  const queue =
+    open?.kind === "update-all"
+      ? open.ids.flatMap((id) => portfolio.accounts.filter((v) => v.account.id === id))
+      : [];
+
   return (
-    <div className="min-h-screen bg-background">
-      <Toaster />
-      <Sonner />
-      <ConnectionStatusMonitor />
-      <AuthDebugger />
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Index />} />
-        </Routes>
-      </BrowserRouter>
-    </div>
+    <>
+      <Switch>
+        <Route path="/">
+          <Home
+            portfolio={portfolio}
+            onAddAccount={(debt) => setOpen({ kind: "add", debt })}
+            onUpdateAll={updateAll}
+          />
+        </Route>
+        <Route path="/accounts/:id">
+          {({ id }) => <AccountPage key={id} portfolio={portfolio} id={id} />}
+        </Route>
+        <Route path="/months">
+          <Months accounts={accounts} currency={portfolio.currency} />
+        </Route>
+        <Route>
+          <main className="page center muted">Page not found.</main>
+        </Route>
+      </Switch>
+      <TabBar onUpdate={updateAll} />
+      {open?.kind === "add" && (
+        <AccountFormSheet defaultDebt={open.debt} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === "update-all" && queue.length > 0 && (
+        <UpdateBalanceSheet queue={queue} onClose={() => setOpen(null)} />
+      )}
+    </>
   );
 }
-
-const App = () => (
-  <ErrorBoundary>
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <AppDataProvider>
-          <AppContent />
-        </AppDataProvider>
-      </AuthProvider>
-      <ReactQueryDevtools initialIsOpen={false} />
-    </QueryClientProvider>
-  </ErrorBoundary>
-);
-
-export default App;

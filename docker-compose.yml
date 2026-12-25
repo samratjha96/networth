@@ -1,28 +1,10 @@
 services:
-  argos-prod:
-    container_name: argos-frontend
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        - NODE_ENV=production
-        - VITE_POCKETBASE_URL=${VITE_POCKETBASE_URL}
-        - VITE_POCKETBASE_TEST_USER_EMAIL=${VITE_POCKETBASE_TEST_USER_EMAIL}
-        - VITE_POCKETBASE_TEST_USER_PASSWORD=${VITE_POCKETBASE_TEST_USER_PASSWORD}
-        - VITE_USE_MOCK=${VITE_USE_MOCK}
+  argos:
+    container_name: argos
+    build: .
+    restart: unless-stopped
     ports:
       - "8080:8080"
-    env_file:
-      - .env
-    environment:
-      - NODE_ENV=production
-      - VITE_POCKETBASE_URL=${VITE_POCKETBASE_URL}
-      - VITE_POCKETBASE_TEST_USER_EMAIL=${VITE_POCKETBASE_TEST_USER_EMAIL}
-      - VITE_POCKETBASE_TEST_USER_PASSWORD=${VITE_POCKETBASE_TEST_USER_PASSWORD}
-      - VITE_USE_MOCK=${VITE_USE_MOCK}
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+    env_file: .env
+    volumes:
+      - ${ARGOS_DATA_DIR:-./data}:/data

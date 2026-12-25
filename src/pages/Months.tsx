@@ -1,0 +1,123 @@
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
+import type { Account, Currency } from "../../shared/model.ts";
+import { TopBar } from "../components/ui.tsx";
+import { compactMoney, monthLabel, percent, signedMoney, tone } from "../lib/format.ts";
+import { buildMonths } from "../lib/portfolio.ts";
+
+const WINDOW = 12;
+
+export function Months({ accounts, currency }: { accounts: Account[]; currency: Currency }) {
+  const months = useMemo(() => buildMonths(accounts), [accounts]);
+  const latestWithChange = Math.max(
+    0,
+    months.findLastIndex((m) => Math.abs(m.change) >= 0.005),
+  );
+  const [selected, setSelected] = useState(latestWithChange);
+  const [end, setEnd] = useState(months.length);
+  const visible = months.slice(Math.max(0, end - WINDOW), end);
+  const offset = Math.max(0, end - WINDOW);
+  const month = months[selected];
+  const max = Math.max(1, ...visible.map((m) => Math.abs(m.change)));
+  const moverMax = Math.max(1, ...(month?.movers.map((m) => Math.abs(m.change)) ?? []));
+
+  if (!month) {
+    return (
+      <main className="page">
+        <TopBar title="Months" />
+        <p className="muted">Months appear after your first balance.</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="page">
+      <TopBar title="Months" />
+      <section className="card month-chart">
+        <div className="month-summary">
+          <div className="muted">{monthLabel(month.ym)}</div>
+          <div className={`month-change num ${tone(month.change)}`}>
+            {signedMoney(month.change, currency, true)}
+          </div>
+          <div className="muted num">
+            {month.pct !== null && (
+              <span className={tone(month.change)}>
+                {month.change >= 0 ? "▲" : "▼"} {percent(month.pct)}
+              </span>
+            )}{" "}
+            · ended at {compactMoney(month.end, currency)}
+          </div>
+        </div>
+        <div className="month-nav">
+          <button
+            type="button"
+            className="text-button"
+            disabled={offset === 0}
+            aria-label="Earlier months"
+            onClick={() => setEnd(Math.max(WINDOW, end - WINDOW))}
+          >
+            ‹
+          </button>
+          <div className="month-bars" role="listbox" aria-label="Months">
+            {visible.map((m, i) => {
+              const index = offset + i;
+              const height = (Math.abs(m.change) / max) * 120;
+              return (
+                <button
+                  type="button"
+                  key={m.ym}
+                  role="option"
+                  aria-selected={index === selected}
+                  aria-label={`${monthLabel(m.ym)}: ${signedMoney(m.change, currency)}`}
+                  className={`month-bar ${index === selected ? "selected" : ""}`}
+                  onClick={() => setSelected(index)}
+                >
+                  <span className="month-bar-track">
+                    <span
+                      className={`month-bar-fill ${m.change >= 0 ? "up" : "down"}`}
+                      style={{ height: Math.max(height, Math.abs(m.change) >= 0.005 ? 4 : 2) }}
+                    />
+                  </span>
+                  <span className="month-bar-label">{monthLabel(m.ym, "narrow")}</span>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="text-button"
+            disabled={end >= months.length}
+            aria-label="Later months"
+            onClick={() => setEnd(Math.min(months.length, end + WINDOW))}
+          >
+            ›
+          </button>
+        </div>
+      </section>
+
+      <h2 className="section-title">What moved in {monthLabel(month.ym, "long").split(" ")[0]}</h2>
+      {month.movers.length ? (
+        <div className="movers">
+          {month.movers.map((m) => (
+            <Link key={m.id} href={`/accounts/${m.id}`} className="mover">
+              <span className="mover-top">
+                <span>{m.name}</span>
+                <span className={`num ${tone(m.change)}`}>
+                  {signedMoney(m.change, currency, true)}
+                </span>
+              </span>
+              <span className="mover-track">
+                <span
+                  className={m.change >= 0 ? "up" : "down"}
+                  style={{ width: `${(Math.abs(m.change) / moverMax) * 100}%` }}
+                />
+              </span>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">No balances changed this month.</p>
+      )}
+    </main>
+  );
+}

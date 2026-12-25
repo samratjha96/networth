@@ -1,136 +1,66 @@
-# Welcome to your Lovable project
+# Argos
 
-## Project info
+A personal net worth tracker built for the phone. Record account balances in a few taps and see how each account, and your total, grew by range and by month.
 
-**URL**: https://argos.bootloop.cc
+## How it works
 
-## Environment Setup
+One Node service serves the React app and a small JSON API. Data lives in a single SQLite file.
 
-This project uses Vite as its build tool, which requires environment variables to be prefixed with `VITE_` to be accessible in the client-side code.
+- **Accounts and balances.** Each update stores one balance entry. Debts are stored as negative values, so net worth is a sum.
+- **Net worth history is calculated, not stored.** The chart is built from balance entries. Deleting an account keeps its history, so past net worth never changes.
+- **Sign-in is Google only.** Only email addresses already in the `users` table can sign in.
 
-### Setup Instructions
+| Part    | Tool                                                         |
+| ------- | ------------------------------------------------------------ |
+| Server  | Node 26 running TypeScript directly, Hono, `node:sqlite`     |
+| Sign-in | Google OAuth through Arctic, hashed session tokens in SQLite |
+| App     | React 19, Vite 8, TanStack Query, wouter                     |
+| Checks  | TypeScript 7 and Biome                                       |
 
-1. Create a `.env` file in the root of your project
-2. Copy the contents from `.env.example`
-3. Update the values as needed for your environment
-4. Make sure to restart the Vite dev server after making changes to environment variables
-
-### Required Variables
-
-- `VITE_POCKETBASE_URL`: Your PocketBase server URL (e.g., http://localhost:8090)
-
-### Optional Variables
-
-- `VITE_POCKETBASE_TEST_USER_EMAIL`: Test user email for development
-- `VITE_POCKETBASE_TEST_USER_PASSWORD`: Test user password for development
-- `VITE_USE_MOCK`: Set to "true" to use demo data instead of PocketBase
-
-### Getting Started
-
-1. Make sure you have Node.js installed (LTS version recommended)
-2. Install dependencies:
+## Develop
 
 ```bash
 npm install
+cp .env.example .env   # fill in the Google client, or use the dev sign-in below
+npm run dev            # API on :3000, app on http://127.0.0.1:5173
 ```
 
-3. Start the development server:
+To work without Google, set `ARGOS_DEV_LOGIN_EMAIL` to a user's email and open `/api/auth/dev`. The server refuses to start with it set when `NODE_ENV=production`.
 
 ```bash
-npm run dev
+npm run check   # Biome and TypeScript
+npm run build   # app bundle into dist/client
 ```
 
-4. For production build:
+## Deploy
+
+The host runs `scripts/deploy.sh`, which pulls the repo and rebuilds the container:
 
 ```bash
-npm run build
+ssh homelab-cloud 'cd ~/Github/networth && bash scripts/deploy.sh'
 ```
 
-5. To preview production build:
+`.env` on the host holds `ARGOS_ORIGIN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ARGOS_DATA_DIR`. Google must allow the redirect URL `<ARGOS_ORIGIN>/api/auth/callback`.
+
+## Backups and restore
+
+The server writes a consistent copy of the database to `<ARGOS_DATA_DIR>/backups/argos-YYYY-MM-DD.db` every day and keeps 30. The host's nightly jobs archive the data directory and sync it to R2.
+
+To restore a backup:
 
 ```bash
-npm run preview
+docker compose stop argos
+cp /home/ubuntu/data-backup/argos/backups/argos-2026-12-25.db /home/ubuntu/data-backup/argos/argos.db
+rm -f /home/ubuntu/data-backup/argos/argos.db-wal /home/ubuntu/data-backup/argos/argos.db-shm
+docker compose start argos
 ```
 
-6. To run type checking:
+Signed-in users can also download all of their data as JSON from the account menu.
+
+## Importing from PocketBase
+
+The previous version stored data in PocketBase. `server/import-pocketbase.ts` copies it into an empty Argos database. It removes duplicate balance rows and orphaned rows, and keeps the old net worth snapshots in `legacy_snapshots`. Run it against a copy of PocketBase's `data.db`, never the live file:
 
 ```bash
-npm run typecheck
+docker compose run --rm -v /path/to/copy:/pb argos node server/import-pocketbase.ts /pb/data.db
 ```
-
-### Environment Variable Access
-
-In the codebase, Vite environment variables are accessed like:
-
-```javascript
-const pocketBaseUrl = import.meta.env.VITE_POCKETBASE_URL;
-const useMock = import.meta.env.VITE_USE_MOCK === "true";
-```
-
-> **Important**: Do not use `process.env` as it's not available in Vite client-side code.
-
-## Database Administration
-
-This project includes a powerful database exploration and maintenance tool for debugging user data issues and managing the PocketBase database.
-
-### Database Explorer Script
-
-The `scripts/database.js` script provides comprehensive database analysis and maintenance capabilities:
-
-```bash
-# List all users in the database
-node scripts/database.js users
-
-# Complete data exploration for a specific user
-node scripts/database.js explore <userId>
-
-# Analyze account values and mappings
-node scripts/database.js accounts <userId>
-
-# Analyze net worth history
-node scripts/database.js networth <userId>
-
-# Clean up problematic data entries
-node scripts/database.js cleanup <userId>
-```
-
-### Required Environment Variables for Database Scripts
-
-For database administration scripts, set these environment variables:
-
-```bash
-POCKETBASE_URL=your-pocketbase-url
-POCKETBASE_ADMIN_EMAIL=admin@example.com
-POCKETBASE_ADMIN_PASSWORD=your-admin-password
-```
-
-### Example Usage
-
-```bash
-# Explore all data for a user (comprehensive analysis)
-node scripts/database.js explore abc123xyz
-
-# Output includes:
-# - Account analysis with values and data points
-# - Net worth history analysis
-# - Data issue identification
-# - Expected vs actual net worth comparison
-```
-
-The database explorer helps identify and resolve common issues like:
-
-- Accounts showing $0 values due to mapping problems
-- Net worth charts dropping to zero from problematic entries
-- Missing or corrupted historical data
-- Data synchronization issues between accounts and net worth history
-
-## Technologies
-
-This project is built with:
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
-- PocketBase (backend database)
