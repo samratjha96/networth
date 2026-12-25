@@ -290,20 +290,30 @@ export function ConfirmButton({
   );
 }
 
-const startOfToday = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
-};
+function localDayBounds() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  return { replaceSince: start.toISOString(), replaceUntil: end.toISOString() };
+}
+
+const inFlight = new Map<string, Promise<unknown>>();
 
 /**
  * Saves a balance for an account. The server corrects today's entry if there is one
- * (by your local day) and otherwise adds a new one, inside one transaction.
+ * (by your local day) and otherwise adds one, inside one transaction. Saves for one
+ * account are sent one after another, so the last value you typed is the one kept.
  */
 export function useSaveBalance(accountId: string | undefined) {
   const add = useAddBalance();
-  return async (amount: number) => {
-    if (!accountId) return;
-    await add.mutateAsync({ accountId, value: amount, replaceSince: startOfToday() });
+  return (amount: number) => {
+    if (!accountId) return Promise.resolve();
+    const previous = inFlight.get(accountId) ?? Promise.resolve();
+    const next = previous
+      .catch(() => undefined)
+      .then(() => add.mutateAsync({ accountId, value: amount, ...localDayBounds() }));
+    inFlight.set(accountId, next);
+    return next;
   };
 }

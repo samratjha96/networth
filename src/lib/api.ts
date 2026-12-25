@@ -127,13 +127,18 @@ export const useAddBalance = () =>
       value,
       recordedAt,
       replaceSince,
+      replaceUntil,
     }: {
       accountId: string;
       value: number;
       recordedAt?: string;
       replaceSince?: string;
+      replaceUntil?: string;
     }) =>
-      request(`/accounts/${accountId}/balances`, send("POST", { value, recordedAt, replaceSince })),
+      request(
+        `/accounts/${accountId}/balances`,
+        send("POST", { value, recordedAt, replaceSince, replaceUntil }),
+      ),
   );
 
 /** Sends the value, the time, or both; unsent fields keep their stored value. */

@@ -166,11 +166,20 @@ export function demoRequest(method: string, path: string, body?: Record<string, 
     case "POST /accounts/:id/balances": {
       const account = active(id);
       const value = signed(body?.value, account.isDebt);
-      // Same as the server: with replaceSince, correct today's entry instead of adding one.
-      const since = body?.replaceSince === undefined ? null : recordedAt(body.replaceSince);
-      const today = since
-        ? account.balances.filter((b) => b.recordedAt >= since).at(-1)
-        : undefined;
+      // Same as the server: correct the entry inside the given local day, or add one.
+      const replacing = body?.replaceSince !== undefined || body?.replaceUntil !== undefined;
+      if (replacing && (body?.replaceSince === undefined || body?.replaceUntil === undefined)) {
+        throw new DemoError("Send both replaceSince and replaceUntil.", 400);
+      }
+      if (replacing && body?.recordedAt !== undefined) {
+        throw new DemoError("Send either a date or a day to correct, not both.", 400);
+      }
+      const since = replacing ? new Date(String(body?.replaceSince)).toISOString() : null;
+      const until = replacing ? new Date(String(body?.replaceUntil)).toISOString() : null;
+      const today =
+        since && until && Date.now() < Date.parse(until)
+          ? account.balances.filter((b) => b.recordedAt >= since && b.recordedAt < until).at(-1)
+          : undefined;
       if (today) {
         account.balances = account.balances.map((b) => (b.id === today.id ? { ...b, value } : b));
       } else {

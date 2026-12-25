@@ -248,25 +248,40 @@ api.delete("/accounts/:id", (c) => {
   return c.body(null, 204);
 });
 
-// With `replaceSince` (the start of the user's local day), a balance already recorded
-// since then is corrected instead of adding another. Deciding inside the transaction means
-// repeated or concurrent saves can never create duplicate entries for the same day.
+// With `replaceSince` and `replaceUntil` (the start and end of the user's local day), a
+// balance already recorded in that window is corrected instead of adding another. Deciding
+// inside the transaction means repeated saves never duplicate the day's entry, and the
+// end bound keeps a request delayed past midnight from touching the next day.
 api.post("/accounts/:id/balances", async (c) => {
   const input = await body(c);
   const amount = parseAmount(input.value);
+  const replacing = input.replaceSince !== undefined || input.replaceUntil !== undefined;
+  if (replacing && (input.replaceSince === undefined || input.replaceUntil === undefined)) {
+    throw bad("Send both replaceSince and replaceUntil.");
+  }
+  if (replacing && input.recordedAt !== undefined) {
+    throw bad("Send either a date or a day to correct, not both.");
+  }
   const recordedAt = parseRecordedAt(input.recordedAt);
-  const replaceSince =
-    input.replaceSince === undefined ? undefined : parseRecordedAt(input.replaceSince);
+  const since = replacing ? new Date(Date.parse(String(input.replaceSince))) : null;
+  const until = replacing ? new Date(Date.parse(String(input.replaceUntil))) : null;
+  if (since && until && !(Number.isFinite(since.getTime()) && until > since)) {
+    throw bad("Send a valid day to correct.");
+  }
   transaction(() => {
     const account = ownedAccount(c.get("userId"), c.req.param("id"));
     const value = signedFor(amount, Boolean(account.is_debt));
-    const today = replaceSince
-      ? (db
-          .prepare(
-            "SELECT id FROM balances WHERE account_id = ? AND recorded_at >= ? ORDER BY recorded_at DESC LIMIT 1",
-          )
-          .get(account.id, replaceSince) as { id: string } | undefined)
-      : undefined;
+    const today =
+      since && until && Date.now() < until.getTime()
+        ? (db
+            .prepare(
+              `SELECT id FROM balances WHERE account_id = ? AND recorded_at >= ? AND recorded_at < ?
+               ORDER BY recorded_at DESC LIMIT 1`,
+            )
+            .get(account.id, since.toISOString(), until.toISOString()) as
+            | { id: string }
+            | undefined)
+        : undefined;
     if (today) db.prepare("UPDATE balances SET value = ? WHERE id = ?").run(value, today.id);
     else insertBalance(account.id, recordedAt, value);
   });
