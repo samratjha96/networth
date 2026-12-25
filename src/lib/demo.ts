@@ -174,8 +174,16 @@ export function demoRequest(method: string, path: string, body?: Record<string, 
       if (replacing && body?.recordedAt !== undefined) {
         throw new DemoError("Send either a date or a day to correct, not both.", 400);
       }
-      const since = replacing ? new Date(String(body?.replaceSince)).toISOString() : null;
-      const until = replacing ? new Date(String(body?.replaceUntil)).toISOString() : null;
+      const sinceTime = replacing ? Date.parse(String(body?.replaceSince)) : Number.NaN;
+      const untilTime = replacing ? Date.parse(String(body?.replaceUntil)) : Number.NaN;
+      if (
+        replacing &&
+        !(Number.isFinite(sinceTime) && Number.isFinite(untilTime) && untilTime > sinceTime)
+      ) {
+        throw new DemoError("Send a valid day to correct.", 400);
+      }
+      const since = replacing ? new Date(sinceTime).toISOString() : null;
+      const until = replacing ? new Date(untilTime).toISOString() : null;
       const today =
         since && until && Date.now() < Date.parse(until)
           ? account.balances.filter((b) => b.recordedAt >= since && b.recordedAt < until).at(-1)

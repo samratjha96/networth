@@ -309,10 +309,12 @@ export function useSaveBalance(accountId: string | undefined) {
   const add = useAddBalance();
   return (amount: number) => {
     if (!accountId) return Promise.resolve();
+    // The day is the one you saved on, even if the request waits behind another save.
+    const day = localDayBounds();
     const previous = inFlight.get(accountId) ?? Promise.resolve();
     const next = previous
       .catch(() => undefined)
-      .then(() => add.mutateAsync({ accountId, value: amount, ...localDayBounds() }));
+      .then(() => add.mutateAsync({ accountId, value: amount, ...day }));
     inFlight.set(accountId, next);
     return next;
   };
