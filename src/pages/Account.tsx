@@ -26,6 +26,10 @@ import { useIsDesktop } from "../lib/media.ts";
 import { growth as growthOf, type PortfolioView, RANGES } from "../lib/portfolio.ts";
 import { usePrefs } from "../lib/prefs.ts";
 
+/** Date and time, so same-day entries have distinct names for screen readers. */
+const entryLabel = (iso: string) =>
+  `${dateLabel(iso)} ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+
 export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: string }) {
   const { range, chartStyle } = usePrefs();
   const desktop = useIsDesktop();
@@ -129,14 +133,14 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
             <div key={b.id} className="history-row">
               <DateInput
                 value={b.recordedAt}
-                label={`Date of the ${dateLabel(b.recordedAt)} update`}
+                label={`Date of the ${entryLabel(b.recordedAt)} update`}
                 onCommit={(recordedAt) => editBalance.mutateAsync({ id: b.id, recordedAt })}
               />
               <AmountInput
                 value={b.value}
                 currency={account.currency}
                 isDebt={account.isDebt}
-                label={`Balance on ${dateLabel(b.recordedAt)}`}
+                label={`Balance on ${entryLabel(b.recordedAt)}`}
                 onCommit={(value) => editBalance.mutateAsync({ id: b.id, value })}
               />
               {previous ? (
@@ -155,7 +159,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
               <ConfirmButton
                 label="×"
                 confirm="Delete"
-                accessibleLabel={`Delete the ${dateLabel(b.recordedAt)} update`}
+                accessibleLabel={`Delete the ${entryLabel(b.recordedAt)} update`}
                 className="row-delete"
                 onConfirm={() => removeBalance.mutateAsync(b.id)}
               />
@@ -228,12 +232,19 @@ function NewEntryRow({ accountId, isDebt }: { accountId: string; isDebt: boolean
           aria-label="New update amount"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onBlur={() => void save()}
         />
         {add.error && <span className="inline-status loss">{add.error.message}</span>}
       </span>
       <span />
-      <span />
+      {/* Explicit, because the phone's number pad has no Enter key and the date picker
+          takes focus, so saving on blur would record the wrong day. */}
+      {parseAmount(text) !== null ? (
+        <button type="submit" className="add-button" disabled={add.isPending}>
+          Add
+        </button>
+      ) : (
+        <span />
+      )}
     </form>
   );
 }

@@ -122,8 +122,18 @@ export const useDeleteAccount = () =>
 
 export const useAddBalance = () =>
   useWrite(
-    ({ accountId, value, recordedAt }: { accountId: string; value: number; recordedAt?: string }) =>
-      request(`/accounts/${accountId}/balances`, send("POST", { value, recordedAt })),
+    ({
+      accountId,
+      value,
+      recordedAt,
+      replaceSince,
+    }: {
+      accountId: string;
+      value: number;
+      recordedAt?: string;
+      replaceSince?: string;
+    }) =>
+      request(`/accounts/${accountId}/balances`, send("POST", { value, recordedAt, replaceSince })),
   );
 
 /** Sends the value, the time, or both; unsent fields keep their stored value. */

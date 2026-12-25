@@ -165,7 +165,17 @@ export function demoRequest(method: string, path: string, body?: Record<string, 
       return undefined;
     case "POST /accounts/:id/balances": {
       const account = active(id);
-      insertBalance(account, recordedAt(body?.recordedAt), signed(body?.value, account.isDebt));
+      const value = signed(body?.value, account.isDebt);
+      // Same as the server: with replaceSince, correct today's entry instead of adding one.
+      const since = body?.replaceSince === undefined ? null : recordedAt(body.replaceSince);
+      const today = since
+        ? account.balances.filter((b) => b.recordedAt >= since).at(-1)
+        : undefined;
+      if (today) {
+        account.balances = account.balances.map((b) => (b.id === today.id ? { ...b, value } : b));
+      } else {
+        insertBalance(account, recordedAt(body?.recordedAt), value);
+      }
       return undefined;
     }
     case "PATCH /balances/:id":

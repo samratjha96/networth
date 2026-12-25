@@ -248,13 +248,27 @@ api.delete("/accounts/:id", (c) => {
   return c.body(null, 204);
 });
 
+// With `replaceSince` (the start of the user's local day), a balance already recorded
+// since then is corrected instead of adding another. Deciding inside the transaction means
+// repeated or concurrent saves can never create duplicate entries for the same day.
 api.post("/accounts/:id/balances", async (c) => {
   const input = await body(c);
   const amount = parseAmount(input.value);
   const recordedAt = parseRecordedAt(input.recordedAt);
+  const replaceSince =
+    input.replaceSince === undefined ? undefined : parseRecordedAt(input.replaceSince);
   transaction(() => {
     const account = ownedAccount(c.get("userId"), c.req.param("id"));
-    insertBalance(account.id, recordedAt, signedFor(amount, Boolean(account.is_debt)));
+    const value = signedFor(amount, Boolean(account.is_debt));
+    const today = replaceSince
+      ? (db
+          .prepare(
+            "SELECT id FROM balances WHERE account_id = ? AND recorded_at >= ? ORDER BY recorded_at DESC LIMIT 1",
+          )
+          .get(account.id, replaceSince) as { id: string } | undefined)
+      : undefined;
+    if (today) db.prepare("UPDATE balances SET value = ? WHERE id = ?").run(value, today.id);
+    else insertBalance(account.id, recordedAt, value);
   });
   return c.body(null, 204);
 });

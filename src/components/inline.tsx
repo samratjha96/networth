@@ -4,8 +4,8 @@
  * A field saves only if you changed it from what it showed when you started editing.
  */
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import type { Account, Currency } from "../../shared/model.ts";
-import { queryClient, useAddBalance, useEditBalance } from "../lib/api.ts";
+import type { Currency } from "../../shared/model.ts";
+import { useAddBalance } from "../lib/api.ts";
 import { compactMoney, money, shortDate } from "../lib/format.ts";
 
 /** Accepts 1234.56 and 1,234.56. Rejects ambiguous commas such as 12,50 instead of guessing. */
@@ -290,38 +290,20 @@ export function ConfirmButton({
   );
 }
 
-const localDay = (t: number) => new Date(t).toDateString();
-const pending = new Map<string, Promise<unknown>>();
-
-function latestAccount(id: string): Account | undefined {
-  for (const [, data] of queryClient.getQueriesData<Account[]>({ queryKey: ["portfolio"] })) {
-    const account = data?.find((a) => a.id === id);
-    if (account) return account;
-  }
-  return undefined;
-}
+const startOfToday = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+};
 
 /**
- * Saves a new balance for an account. Saves for one account run one at a time, each
- * reading the data the previous save refreshed. A second change on the same day
- * corrects today's entry instead of adding another one.
+ * Saves a balance for an account. The server corrects today's entry if there is one
+ * (by your local day) and otherwise adds a new one, inside one transaction.
  */
 export function useSaveBalance(accountId: string | undefined) {
   const add = useAddBalance();
-  const edit = useEditBalance();
-  return (amount: number) => {
-    if (!accountId) return Promise.resolve();
-    const previous = pending.get(accountId) ?? Promise.resolve();
-    const next = previous
-      .catch(() => undefined)
-      .then(() => {
-        const last = latestAccount(accountId)?.balances.at(-1);
-        if (last && localDay(Date.parse(last.recordedAt)) === localDay(Date.now())) {
-          return edit.mutateAsync({ id: last.id, value: amount });
-        }
-        return add.mutateAsync({ accountId, value: amount });
-      });
-    pending.set(accountId, next);
-    return next;
+  return async (amount: number) => {
+    if (!accountId) return;
+    await add.mutateAsync({ accountId, value: amount, replaceSince: startOfToday() });
   };
 }
