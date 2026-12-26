@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { CURRENCIES, type Currency } from "../../shared/model.ts";
 import { isDemo, signOut, useMe, useSetCurrency } from "../lib/api.ts";
-import { GoogleIcon } from "./DemoBar.tsx";
 import { useDismiss } from "./ui.tsx";
 
 function AccountMenu() {
@@ -12,10 +11,27 @@ function AccountMenu() {
   const menu = useDismiss(open, () => setOpen(false));
   if (isDemo(me)) {
     return (
-      <a className="signin-link" href="/api/auth/google">
-        <GoogleIcon />
-        Sign in
-      </a>
+      <div className="demo-actions">
+        <span className="demo-pill" title="You're looking at demo data">
+          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" fill="currentColor" />
+          </svg>
+          demo
+        </span>
+        <a className="signin-link" href="/api/auth/google">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Sign in
+        </a>
+      </div>
     );
   }
   const initials = (me?.name || me?.email || "?")

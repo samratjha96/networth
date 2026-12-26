@@ -155,17 +155,38 @@ button:disabled {
   height: 100%;
   object-fit: cover;
 }
+/* Demo mode: a pill and a sign-in button, both in the app's own voice. */
+.demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.demo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--press);
+  color: var(--ink-2);
+  font: 800 15px / 1 var(--dot);
+}
 .signin-link {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 16px;
+  border: 1px solid var(--hair-2);
   border-radius: 999px;
-  background: var(--ink);
-  color: var(--ground);
+  color: var(--ink);
   font-weight: 650;
   font-size: 14px;
+  font-stretch: 112%;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
 }
 .menu {
   position: absolute;
@@ -1086,6 +1107,10 @@ button:disabled {
   }
   .signin-link {
     min-height: 36px;
+  }
+  .signin-link:hover {
+    background: var(--press);
+    border-color: var(--dim);
   }
   .add-button {
     min-height: 32px;
