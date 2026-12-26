@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { Route, Switch } from "wouter";
 import { DemoBar } from "./components/DemoBar.tsx";
-import { TabBar } from "./components/ui.tsx";
+import { Rail, TabBar } from "./components/Shell.tsx";
 import { isDemo, useMe, usePortfolio } from "./lib/api.ts";
 import { buildPortfolio } from "./lib/portfolio.ts";
 import { usePrefs } from "./lib/prefs.ts";
@@ -48,28 +48,31 @@ export function App() {
   if (!portfolio || !accounts) return <main className="page center muted">Loading…</main>;
 
   return (
-    <>
-      {!online && (
-        <div className="notice-bar" role="status">
-          You're offline. Changes won't save until you reconnect.
-        </div>
-      )}
-      {isDemo(me.data) && <DemoBar />}
-      <Switch>
-        <Route path="/">
-          <Home portfolio={portfolio} />
-        </Route>
-        <Route path="/accounts/:id">
-          {({ id }) => <AccountPage key={id} portfolio={portfolio} id={id} />}
-        </Route>
-        <Route path="/months">
-          <Months key={portfolio.currency} accounts={accounts} currency={portfolio.currency} />
-        </Route>
-        <Route>
-          <main className="page center muted">Page not found.</main>
-        </Route>
-      </Switch>
+    <div className="app">
+      <Rail portfolio={portfolio} />
+      <div className="app-main">
+        {!online && (
+          <div className="notice-bar" role="status">
+            You're offline. Changes won't save until you reconnect.
+          </div>
+        )}
+        {isDemo(me.data) && <DemoBar />}
+        <Switch>
+          <Route path="/">
+            <Home portfolio={portfolio} />
+          </Route>
+          <Route path="/accounts/:id">
+            {({ id }) => <AccountPage key={id} portfolio={portfolio} id={id} />}
+          </Route>
+          <Route path="/months">
+            <Months key={portfolio.currency} accounts={accounts} currency={portfolio.currency} />
+          </Route>
+          <Route>
+            <main className="page center muted">Page not found.</main>
+          </Route>
+        </Switch>
+      </div>
       <TabBar />
-    </>
+    </div>
   );
 }

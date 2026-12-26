@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { Account, Currency } from "../../shared/model.ts";
-import { TopBar } from "../components/ui.tsx";
+import { TopBar } from "../components/Shell.tsx";
 import { compactMoney, monthLabel, percent, signedMoney, tone } from "../lib/format.ts";
 import { buildMonths } from "../lib/portfolio.ts";
 
@@ -29,7 +29,8 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
   if (!month) {
     return (
       <main className="page">
-        <TopBar title="Months" />
+        <TopBar />
+        <h1 className="page-title">Months</h1>
         <p className="muted">Months appear after your first balance.</p>
       </main>
     );
@@ -37,7 +38,8 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
 
   return (
     <main className="page">
-      <TopBar title="Months" />
+      <TopBar />
+      <h1 className="page-title">Months</h1>
       <section className="card month-chart">
         <div className="month-summary">
           <div className="muted">{monthLabel(month.ym)}</div>

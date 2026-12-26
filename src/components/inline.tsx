@@ -104,15 +104,19 @@ export function AmountInput({
 
   return (
     <span className={`inline-field ${className} ${isDebt || value < 0 ? "loss" : ""} ${status}`}>
+      {/* Sizes the field to its text in whatever face the context uses. */}
+      <span className="inline-mirror" aria-hidden="true">
+        {shown || " "}
+      </span>
       <input
         className="inline-input num"
+        size={1}
         inputMode="decimal"
         autoComplete="off"
         enterKeyHint="done"
         aria-label={label}
         aria-invalid={editing && dirty.current && parseAmount(text) === null}
         value={shown}
-        style={{ width: `${Math.max(shown.length, 3) + 0.4}ch` }}
         onFocus={(e) => {
           original.current = typed;
           dirty.current = false;
@@ -163,12 +167,15 @@ export function TextInput({
   const shown = editing ? text : value;
   return (
     <span className={`inline-field ${className} ${status}`}>
+      <span className="inline-mirror" aria-hidden="true">
+        {shown || " "}
+      </span>
       <input
         className="inline-input"
+        size={1}
         aria-label={label}
         value={shown}
         maxLength={100}
-        style={{ width: `${Math.max(shown.length, 4) + 1}ch` }}
         onFocus={() => {
           original.current = value;
           setText(value);

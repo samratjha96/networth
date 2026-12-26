@@ -223,3 +223,63 @@ export const groupByType = (views: AccountView[]) => {
     }))
     .sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
 };
+
+export interface Stratum {
+  type: string;
+  isDebt: boolean;
+  values: number[];
+}
+
+export interface Strata {
+  times: number[];
+  /** Assets from the largest at the waterline upward, then debts from the largest downward. */
+  layers: Stratum[];
+  totals: number[];
+}
+
+/**
+ * Net worth split by account type at every recorded change in the range: what the
+ * Waterline chart draws. Deleted accounts count until they were deleted.
+ */
+export function buildStrata(
+  accounts: Account[],
+  currency: Currency,
+  start: number,
+  now = Date.now(),
+): Strata {
+  const counted = accounts
+    .filter((a) => a.currency === currency)
+    .map((a) => ({
+      a,
+      points: balancePoints(a, now),
+      deletedAt: a.deletedAt ? Date.parse(a.deletedAt) : Number.POSITIVE_INFINITY,
+    }));
+  const times = new Set<number>([start, now]);
+  for (const s of counted) {
+    for (const p of s.points) if (p.t > start && p.t < s.deletedAt) times.add(p.t);
+    if (s.deletedAt > start && s.deletedAt < now) times.add(s.deletedAt);
+  }
+  const sorted = [...times].sort((x, y) => x - y);
+  const at = (s: (typeof counted)[number], t: number) =>
+    t >= s.deletedAt ? 0 : (valueAt(s.points, t) ?? 0);
+  const byType = new Map<string, Stratum>();
+  for (const s of counted) {
+    const key = s.a.type;
+    if (!byType.has(key))
+      byType.set(key, { type: key, isDebt: s.a.isDebt, values: sorted.map(() => 0) });
+    const layer = byType.get(key);
+    if (!layer) continue;
+    sorted.forEach((t, i) => {
+      layer.values[i] += at(s, t);
+    });
+  }
+  const layers = [...byType.values()].filter((l) => l.values.some((v) => Math.abs(v) >= 0.005));
+  const size = (l: Stratum) => Math.abs(l.values.at(-1) ?? 0);
+  const assets = layers.filter((l) => !l.isDebt).sort((x, y) => size(y) - size(x));
+  const debts = layers.filter((l) => l.isDebt).sort((x, y) => size(y) - size(x));
+  return {
+    times: sorted,
+    layers: [...assets, ...debts],
+    totals: sorted.map((_, i) => layers.reduce((sum, l) => sum + l.values[i], 0)),
+  };
+}

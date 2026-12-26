@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { ACCOUNT_TYPES, type AccountType, CURRENCIES, type Currency } from "../../shared/model.ts";
-import { Chart } from "../components/Chart.tsx";
 import {
   AmountInput,
   ConfirmButton,
@@ -14,7 +13,9 @@ import {
   TextInput,
   useSaveBalance,
 } from "../components/inline.tsx";
-import { ChartControls, Pill, TopBar } from "../components/ui.tsx";
+import { TopBar } from "../components/Shell.tsx";
+import { ChartControls, Pill } from "../components/ui.tsx";
+import { Waterline } from "../components/Waterline.tsx";
 import {
   useAddBalance,
   useDeleteAccount,
@@ -112,16 +113,27 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
           {share !== null && ` · ${Math.round(share * 100)}% of net worth`}
         </span>
       </div>
-      <div className="chart-frame">
-        <Chart
-          points={points}
+      <section className="chart-panel">
+        <Waterline
+          strata={{
+            // One band: this account, extended flat to today like the overview.
+            times: [...points.map((p) => p.t), Math.max(Date.now(), points.at(-1)?.t ?? 0)],
+            layers: [
+              {
+                type: account.type,
+                isDebt: account.isDebt,
+                values: [...points.map((p) => p.value), points.at(-1)?.value ?? 0],
+              },
+            ],
+            totals: [...points.map((p) => p.value), points.at(-1)?.value ?? 0],
+          }}
           currency={account.currency}
           style={chartStyle}
-          height={desktop ? 380 : 230}
+          height={desktop ? 380 : 240}
           pending={draft !== null}
         />
-      </div>
-      <ChartControls />
+        <ChartControls />
+      </section>
 
       <h2 className="section-title">History</h2>
       <div className="history">
