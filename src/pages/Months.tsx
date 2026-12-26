@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Account, Currency } from "../../shared/model.ts";
 import { compactMoney, monthLabel, percent, signedMoney, tone } from "../lib/format.ts";
@@ -21,6 +21,17 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
     setEnd(nextEnd);
     setSelected(nextEnd - 1);
   };
+  const strip = useRef<HTMLDivElement>(null);
+  // On phones the strip scrolls; keep the selected month in view, as a native picker does.
+  useEffect(() => {
+    const box = strip.current;
+    const bar = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!box || !bar) return;
+    const left = bar.offsetLeft - box.offsetLeft;
+    if (left < box.scrollLeft || left + bar.offsetWidth > box.scrollLeft + box.clientWidth) {
+      box.scrollLeft = left + bar.offsetWidth - box.clientWidth;
+    }
+  }, [selected, end]);
   const month = months[selected];
   const max = Math.max(1, ...visible.map((m) => Math.abs(m.change)));
   const moverMax = Math.max(1, ...(month?.movers.map((m) => Math.abs(m.change)) ?? []));
@@ -62,7 +73,7 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
           >
             ‹
           </button>
-          <div className="month-bars" role="listbox" aria-label="Months">
+          <div className="month-bars" role="listbox" aria-label="Months" ref={strip}>
             {visible.map((m, i) => {
               const index = offset + i;
               // Bars are columns of dots, so heights snap to the dot pitch.

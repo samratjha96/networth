@@ -364,7 +364,7 @@ button:disabled {
   outline: none;
 }
 .dots:focus-visible {
-  outline: 1px solid var(--hair-2);
+  outline: 1px solid var(--dim);
   outline-offset: 6px;
   border-radius: 6px;
 }
@@ -712,6 +712,7 @@ button:disabled {
   font-weight: 550;
 }
 .inline-select select {
+  min-height: 44px;
   appearance: none;
   border: 0;
   border-bottom: 1px dashed var(--hair-2);
@@ -853,11 +854,23 @@ button:disabled {
   font-size: 24px;
   padding-bottom: 22px;
 }
+/* Phones scroll the strip sideways in 44px columns; desktop fits all twelve. */
 .month-bars {
   flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  gap: 2px;
+  grid-auto-flow: column;
+  grid-auto-columns: 44px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.month-bars::-webkit-scrollbar {
+  display: none;
+}
+.month-bar {
+  scroll-snap-align: end;
 }
 .month-bar {
   display: grid;
@@ -1067,9 +1080,14 @@ button:disabled {
   .add-button {
     min-height: 32px;
   }
-  .inline-select {
+  .inline-select,
+  .inline-select select {
     min-height: 32px;
     font-size: 14px;
+  }
+  .month-bars {
+    grid-auto-columns: minmax(44px, 1fr);
+    overflow: visible;
   }
   .row-balance {
     font-size: 15px;
