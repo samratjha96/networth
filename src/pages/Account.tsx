@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { ACCOUNT_TYPES, type AccountType, CURRENCIES, type Currency } from "../../shared/model.ts";
+import { DotChart, type Scrub } from "../components/DotChart.tsx";
 import {
   AmountInput,
   ConfirmButton,
@@ -13,9 +14,7 @@ import {
   TextInput,
   useSaveBalance,
 } from "../components/inline.tsx";
-import { TopBar } from "../components/Shell.tsx";
-import { ChartControls, Pill } from "../components/ui.tsx";
-import { Waterline } from "../components/Waterline.tsx";
+import { Change, ChartControls, Hero } from "../components/ui.tsx";
 import {
   useAddBalance,
   useDeleteAccount,
@@ -23,6 +22,7 @@ import {
   useEditAccount,
   useEditBalance,
 } from "../lib/api.ts";
+import { money, shortDate } from "../lib/format.ts";
 import { useIsDesktop } from "../lib/media.ts";
 import { growth as growthOf, type PortfolioView, RANGES } from "../lib/portfolio.ts";
 import { usePrefs } from "../lib/prefs.ts";
@@ -37,6 +37,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
   const [, navigate] = useLocation();
   const [draft, setDraft] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [scrub, setScrub] = useState<Scrub | null>(null);
   const view = portfolio.accounts.find((v) => v.account.id === id);
   const edit = useEditAccount();
   const remove = useDeleteAccount();
@@ -56,14 +57,22 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
   if (!view) {
     return (
       <main className="page">
-        <TopBar back />
         <p className="muted">This account doesn't exist anymore.</p>
       </main>
     );
   }
 
   const { account } = view;
-  const growth = draft === null ? view.growth : growthOf(points, points[0]?.t ?? 0);
+  const typed = draft === null ? view.growth : growthOf(points, points[0]?.t ?? 0);
+  // Scrubbing the chart turns the figure into its readout.
+  const growth = scrub
+    ? {
+        ...typed,
+        current: scrub.value,
+        change: scrub.value - (typed.base ?? 0),
+        pct: typed.base ? ((scrub.value - typed.base) / Math.abs(typed.base)) * 100 : null,
+      }
+    : typed;
   const label = RANGES.find((r) => r.key === range)?.label;
   const history = [...account.balances].reverse();
   const share =
@@ -76,7 +85,6 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
 
   return (
     <main className="page">
-      <TopBar back />
       <div className="account-title">
         <TextInput
           value={account.name}
@@ -97,40 +105,45 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
           onChange={(currency) => void saveAccount({ currency })}
         />
       </div>
-      <AmountInput
-        className="hero-input"
-        value={view.growth.current}
-        currency={account.currency}
-        isDebt={account.isDebt}
-        label={`${account.name} balance`}
-        onDraft={setDraft}
-        onCommit={saveBalance}
-      />
-      <div className="growth-line">
-        <Pill growth={growth} currency={account.currency} amount />
-        <span className="muted">
-          {label}
-          {share !== null && ` · ${Math.round(share * 100)}% of net worth`}
-        </span>
+      <div className="lead">
+        <div className="eyebrow">
+          {scrub ? shortDate(new Date(scrub.t).toISOString(), true) : "Balance"}
+        </div>
+        {/* The figure is the balance itself: type over it to record today's value. */}
+        {scrub ? (
+          <Hero value={scrub.value} currency={account.currency} />
+        ) : (
+          <AmountInput
+            className="hero hero-input"
+            value={view.growth.current}
+            currency={account.currency}
+            isDebt={account.isDebt}
+            label={`${account.name} balance`}
+            onDraft={setDraft}
+            onCommit={saveBalance}
+          />
+        )}
+        <div className="delta">
+          <Change growth={growth} currency={account.currency} isDebt={account.isDebt} amount />
+          <span className="muted">
+            {scrub && points[0]
+              ? `since ${shortDate(new Date(points[0].t).toISOString(), true)}`
+              : label}
+            {!scrub && share !== null && ` · ${Math.round(share * 100)}% of net worth`}
+          </span>
+        </div>
       </div>
-      <section className="chart-panel">
-        <Waterline
-          strata={{
-            // One band: this account, extended flat to today like the overview.
-            times: [...points.map((p) => p.t), Math.max(Date.now(), points.at(-1)?.t ?? 0)],
-            layers: [
-              {
-                type: account.type,
-                isDebt: account.isDebt,
-                values: [...points.map((p) => p.value), points.at(-1)?.value ?? 0],
-              },
-            ],
-            totals: [...points.map((p) => p.value), points.at(-1)?.value ?? 0],
-          }}
-          currency={account.currency}
+      <section className="chart">
+        <DotChart
+          points={points}
           style={chartStyle}
-          height={desktop ? 380 : 240}
+          height={desktop ? 380 : 230}
+          label={`${account.name} ${label}`}
           pending={draft !== null}
+          describe={(s) =>
+            `${shortDate(new Date(s.t).toISOString(), true)}: ${money(s.value, account.currency)}`
+          }
+          onScrub={setScrub}
         />
         <ChartControls />
       </section>
@@ -156,7 +169,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
                 onCommit={(value) => editBalance.mutateAsync({ id: b.id, value })}
               />
               {previous ? (
-                <Pill
+                <Change
                   growth={{
                     current: b.value,
                     base: previous.value,
@@ -164,9 +177,10 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
                     pct: previous.value ? (change / Math.abs(previous.value)) * 100 : null,
                   }}
                   currency={account.currency}
+                  isDebt={account.isDebt}
                 />
               ) : (
-                <span className="pill flat">First</span>
+                <span className="change flat">First</span>
               )}
               <ConfirmButton
                 label="×"

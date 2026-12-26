@@ -1,25 +1,51 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Currency } from "../../shared/model.ts";
 import { percent, signedMoney, splitMoney, tone } from "../lib/format.ts";
 import { type Growth, RANGES } from "../lib/portfolio.ts";
 import { type ChartStyle, setPrefs, usePrefs } from "../lib/prefs.ts";
 
-export function Pill({
+/** Closes a popover on Escape or a press outside it, as native menus do. */
+export function useDismiss(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, close]);
+  return ref;
+}
+
+/**
+ * Growth as an arrow and a percentage, green when it helped net worth. The arrow
+ * follows the balance itself, so a debt being paid down points down in green.
+ */
+export function Change({
   growth,
   currency,
+  isDebt = false,
   amount = false,
 }: {
   growth: Growth;
   currency: Currency;
+  isDebt?: boolean;
   amount?: boolean;
 }) {
   const { change, pct } = growth;
-  const arrow = change > 0 ? "▲ " : change < 0 ? "▼ " : "";
+  const rising = isDebt ? change < 0 : change > 0;
+  const arrow = Math.abs(change) < 0.005 ? "" : rising ? "▲ " : "▼ ";
   return (
-    <span className={`pill ${tone(change)}`}>
+    <span className={`change num ${tone(change)}`}>
       {arrow}
       {pct === null ? (change ? "New" : "0%") : percent(pct)}
-      {amount && <span className="pill-amount">{signedMoney(change, currency, true)}</span>}
+      {amount && <span className="change-amount"> {signedMoney(change, currency, true)}</span>}
     </span>
   );
 }
@@ -56,8 +82,6 @@ const STYLE_ICONS: Record<ChartStyle, ReactNode> = {
         strokeWidth="1.6"
         strokeLinejoin="round"
       />
-      <circle cx="5" cy="6" r="1.6" fill="currentColor" />
-      <circle cx="9" cy="9" r="1.6" fill="currentColor" />
     </svg>
   ),
   step: (
@@ -73,13 +97,15 @@ const STYLE_ICONS: Record<ChartStyle, ReactNode> = {
   ),
 };
 const STYLE_NAMES: Record<ChartStyle, string> = { area: "Area", line: "Line", step: "Stepped" };
+const STYLES = Object.keys(STYLE_NAMES) as ChartStyle[];
 
 export function ChartControls() {
   const { range, chartStyle } = usePrefs();
   const [open, setOpen] = useState(false);
+  const picker = useDismiss(open, () => setOpen(false));
   return (
     <div className="chart-controls">
-      <div className="ranges" role="group" aria-label="Time range">
+      <div className="segmented" role="group" aria-label="Time range">
         {RANGES.map((r) => (
           <button
             type="button"
@@ -91,7 +117,20 @@ export function ChartControls() {
           </button>
         ))}
       </div>
-      <div className="style-picker">
+      {/* Desktop shows every style; phones fold them into one button to save the row. */}
+      <div className="segmented styles-wide" role="group" aria-label="Chart style">
+        {STYLES.map((s) => (
+          <button
+            type="button"
+            key={s}
+            aria-pressed={s === chartStyle}
+            onClick={() => setPrefs({ chartStyle: s })}
+          >
+            {STYLE_NAMES[s]}
+          </button>
+        ))}
+      </div>
+      <div className="style-picker" ref={picker}>
         <button
           type="button"
           className="style-button"
@@ -100,13 +139,10 @@ export function ChartControls() {
           onClick={() => setOpen(!open)}
         >
           {STYLE_ICONS[chartStyle]}
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-            <path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" />
-          </svg>
         </button>
         {open && (
           <div className="menu" role="menu">
-            {(Object.keys(STYLE_ICONS) as ChartStyle[]).map((s) => (
+            {STYLES.map((s) => (
               <button
                 type="button"
                 key={s}

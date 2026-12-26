@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-const query = window.matchMedia("(min-width: 900px)");
+const query = window.matchMedia("(min-width: 1024px)");
 
 export const useIsDesktop = () =>
   useSyncExternalStore(

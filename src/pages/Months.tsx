@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { Account, Currency } from "../../shared/model.ts";
-import { TopBar } from "../components/Shell.tsx";
 import { compactMoney, monthLabel, percent, signedMoney, tone } from "../lib/format.ts";
 import { buildMonths } from "../lib/portfolio.ts";
 
@@ -29,7 +28,6 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
   if (!month) {
     return (
       <main className="page">
-        <TopBar />
         <h1 className="page-title">Months</h1>
         <p className="muted">Months appear after your first balance.</p>
       </main>
@@ -38,9 +36,8 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
 
   return (
     <main className="page">
-      <TopBar />
       <h1 className="page-title">Months</h1>
-      <section className="card month-chart">
+      <section className="month-chart">
         <div className="month-summary">
           <div className="muted">{monthLabel(month.ym)}</div>
           <div className={`month-change num ${tone(month.change)}`}>
@@ -68,7 +65,8 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
           <div className="month-bars" role="listbox" aria-label="Months">
             {visible.map((m, i) => {
               const index = offset + i;
-              const height = (Math.abs(m.change) / max) * 120;
+              // Bars are columns of dots, so heights snap to the dot pitch.
+              const dots = Math.round((Math.abs(m.change) / max) * 15);
               return (
                 <button
                   type="button"
@@ -82,7 +80,7 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
                   <span className="month-bar-track">
                     <span
                       className={`month-bar-fill ${m.change >= 0 ? "up" : "down"}`}
-                      style={{ height: Math.max(height, Math.abs(m.change) >= 0.005 ? 4 : 2) }}
+                      style={{ height: Math.max(dots, Math.abs(m.change) >= 0.005 ? 1 : 0) * 8 }}
                     />
                   </span>
                   <span className="month-bar-label">{monthLabel(m.ym, "narrow")}</span>
@@ -120,7 +118,9 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
                 <span className="mover-track">
                   <span
                     className={m.change >= 0 ? "up" : "down"}
-                    style={{ width: `${(Math.abs(m.change) / moverMax) * 100}%` }}
+                    style={{
+                      width: `max(8px, round(down, ${(Math.abs(m.change) / moverMax) * 100}%, 8px))`,
+                    }}
                   />
                 </span>
               </>

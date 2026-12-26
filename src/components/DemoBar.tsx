@@ -29,11 +29,8 @@ export function DemoBar() {
   const error = MESSAGES[new URLSearchParams(window.location.search).get("signin") ?? ""];
   return (
     <div className={`demo-bar ${error ? "error" : ""}`} role="status">
-      <span>{error ?? "Demo data. Sign in to see yours."}</span>
-      <a className="demo-signin" href="/api/auth/google">
-        <GoogleIcon />
-        Sign in
-      </a>
+      {/* The top bar carries the sign-in button. */}
+      <span>{error ?? "You're looking at demo data. Sign in to see yours."}</span>
     </div>
   );
 }
