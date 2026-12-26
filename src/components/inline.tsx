@@ -77,6 +77,8 @@ interface AmountProps {
   className?: string;
   /** Reports the amount being typed (signed), or null when not editing. */
   onDraft?: (value: number | null) => void;
+  /** Reports when editing starts and ends. */
+  onEditing?: (editing: boolean) => void;
   onCommit: (amount: number) => Promise<unknown>;
 }
 
@@ -89,6 +91,7 @@ export function AmountInput({
   compact,
   className = "",
   onDraft,
+  onEditing,
   onCommit,
 }: AmountProps) {
   const [editing, setEditing] = useState(false);
@@ -121,6 +124,7 @@ export function AmountInput({
           original.current = typed;
           dirty.current = false;
           setEditing(true);
+          onEditing?.(true);
           setText(String(typed));
           const input = e.target;
           requestAnimationFrame(() => input.select());
@@ -134,6 +138,7 @@ export function AmountInput({
         onKeyDown={keys.onKeyDown}
         onBlur={(e) => {
           setEditing(false);
+          onEditing?.(false);
           onDraft?.(null);
           const cancelled = keys.wasCancelled();
           // Read the field itself, not state, so a blur right after typing sees the final text.

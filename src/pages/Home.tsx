@@ -9,8 +9,18 @@ import { type PortfolioView, RANGES } from "../lib/portfolio.ts";
 import { usePrefs } from "../lib/prefs.ts";
 
 export function Home({ portfolio }: { portfolio: PortfolioView }) {
-  const { range, chartStyle } = usePrefs();
   const desktop = useIsDesktop();
+  return (
+    <main className="page overview">
+      <NetWorth portfolio={portfolio} desktop={desktop} />
+      {!desktop && <Accounts portfolio={portfolio} />}
+    </main>
+  );
+}
+
+/** The figure and its chart. Scrub state lives here so scrubbing never re-renders the accounts. */
+function NetWorth({ portfolio, desktop }: { portfolio: PortfolioView; desktop: boolean }) {
+  const { range, chartStyle } = usePrefs();
   const [scrub, setScrub] = useState<Scrub | null>(null);
   const { currency, growth } = portfolio;
   const label = RANGES.find((r) => r.key === range)?.label;
@@ -30,7 +40,7 @@ export function Home({ portfolio }: { portfolio: PortfolioView }) {
     : growth;
 
   return (
-    <main className="page overview">
+    <>
       <div className="lead">
         <div className="eyebrow">
           {scrub ? shortDate(new Date(scrub.t).toISOString(), true) : "Net worth"}
@@ -68,8 +78,6 @@ export function Home({ portfolio }: { portfolio: PortfolioView }) {
         />
         <ChartControls />
       </section>
-
-      {!desktop && <Accounts portfolio={portfolio} />}
-    </main>
+    </>
   );
 }

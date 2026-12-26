@@ -7,7 +7,7 @@
   --ink: #f1f0ec;
   --ink-2: #c4c3be;
   --dim: #8c8b87;
-  --faint: #5a5957;
+  --faint: #7c7b77;
   --hair: #171717;
   --hair-2: #262626;
   --dot-off: #141414;
@@ -139,8 +139,8 @@ button:disabled {
   position: relative;
 }
 .avatar {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: var(--press);
   color: var(--dim);
@@ -159,7 +159,7 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 14px;
   border-radius: 999px;
   background: var(--ink);
@@ -216,6 +216,7 @@ button:disabled {
   background: var(--ground);
   border-radius: 8px;
   padding: 4px 8px;
+  font-size: 16px;
 }
 
 .tabbar {
@@ -362,6 +363,11 @@ button:disabled {
   -webkit-touch-callout: none;
   outline: none;
 }
+.dots:focus-visible {
+  outline: 1px solid var(--hair-2);
+  outline-offset: 6px;
+  border-radius: 6px;
+}
 .dots svg {
   display: block;
   animation: dots-in 0.28s var(--ease);
@@ -418,7 +424,7 @@ button:disabled {
 }
 .segmented button,
 .style-button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
   font-size: 13px;
@@ -503,18 +509,75 @@ button:disabled {
 .chevron.closed {
   transform: rotate(-90deg);
 }
+/* Allocation: assets by type as one row of dots, a shade of the ink per type. */
+.allocation {
+  display: flex;
+  gap: 6px;
+  height: 8px;
+  margin: 14px 0 4px;
+}
+.allocation span {
+  min-width: 8px;
+  background-image: radial-gradient(circle at 4px 4px, currentColor 1.9px, transparent 2.3px);
+  background-size: 8px 8px;
+}
+.group-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.shade {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.share {
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
+}
+/* Phones: name and trend on the left, the balance across both lines on the right. */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name balance"
+    "trend balance";
   align-items: center;
-  gap: 14px;
-  min-height: 54px;
+  column-gap: 14px;
+  min-height: 62px;
+  padding: 8px 0;
   border-top: 1px solid var(--hair);
 }
 .row-name {
+  grid-area: name;
   display: grid;
   min-width: 0;
-  padding: 8px 0;
+}
+.row-trend {
+  grid-area: trend;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.spark {
+  display: block;
+  width: 44px;
+  height: 18px;
+  flex: none;
+}
+.spark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 0 3.6;
+}
+.spark.flat {
+  color: var(--faint);
 }
 .row-name span {
   overflow: hidden;
@@ -527,6 +590,7 @@ button:disabled {
   color: var(--dim);
 }
 .row-balance {
+  grid-area: balance;
   justify-self: end;
   text-align: right;
   font-size: 16px;
@@ -568,7 +632,7 @@ button:disabled {
 }
 .add-button {
   justify-self: end;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
   background: var(--ink);
@@ -642,9 +706,9 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
+  min-height: 44px;
   color: var(--dim);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 550;
 }
 .inline-select select {
@@ -913,7 +977,7 @@ button:disabled {
   }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 420px;
+    grid-template-columns: minmax(0, 1fr) 440px;
     gap: 48px;
     max-width: 1600px;
     margin: 0 auto;
@@ -964,12 +1028,9 @@ button:disabled {
   .dots {
     cursor: crosshair;
   }
-  .dots:focus-visible {
-    outline: 1px solid var(--hair-2);
-    outline-offset: 6px;
-    border-radius: 6px;
-  }
   .row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "name trend balance";
     min-height: 46px;
     margin: 0 -10px;
     padding: 0 10px;
@@ -986,6 +1047,29 @@ button:disabled {
   }
   .row-name {
     padding: 6px 0;
+  }
+  .row-trend {
+    margin: 0;
+    gap: 10px;
+  }
+  /* A fixed width keeps every trend line in one column. */
+  .row-trend .change {
+    min-width: 64px;
+    text-align: right;
+  }
+  .avatar {
+    width: 36px;
+    height: 36px;
+  }
+  .signin-link {
+    min-height: 36px;
+  }
+  .add-button {
+    min-height: 32px;
+  }
+  .inline-select {
+    min-height: 32px;
+    font-size: 14px;
   }
   .row-balance {
     font-size: 15px;

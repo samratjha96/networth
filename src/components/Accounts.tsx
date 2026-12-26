@@ -8,14 +8,20 @@ import {
   DEBT_TYPES,
 } from "../../shared/model.ts";
 import { useAddAccount } from "../lib/api.ts";
-import { money, shortDate } from "../lib/format.ts";
-import { type AccountView, groupByType, type PortfolioView } from "../lib/portfolio.ts";
+import { compactMoney, money, shortDate, tone } from "../lib/format.ts";
+import { type AccountView, groupByType, type Point, type PortfolioView } from "../lib/portfolio.ts";
 import { AmountInput, parseAmount, SelectInput, useSaveBalance } from "./inline.tsx";
 import { Change } from "./ui.tsx";
+
+/** Shades of the ink for allocation: brightest is the largest type. */
+const SHADES = ["#f1f0ec", "#b4b3ae", "#85847f", "#5f5e5b", "#454442"];
 
 /** Every account by type, each balance typed over in place. */
 export function Accounts({ portfolio }: { portfolio: PortfolioView }) {
   const { currency } = portfolio;
+  const assetGroups = groupByType(
+    portfolio.accounts.filter((v) => !v.account.isDebt && v.inTotal),
+  ).filter((g) => g.total > 0);
   return (
     <section className="accounts" aria-label="Accounts">
       <div className="sums">
@@ -28,7 +34,28 @@ export function Accounts({ portfolio }: { portfolio: PortfolioView }) {
           <b className="num">{money(portfolio.debts, currency)}</b>
         </div>
       </div>
-      <Groups views={portfolio.accounts.filter((v) => !v.account.isDebt)} currency={currency} />
+      {assetGroups.length > 1 && portfolio.assets > 0 && (
+        <div
+          className="allocation"
+          role="img"
+          aria-label={`Assets by type: ${assetGroups
+            .map((g) => `${g.type} ${Math.round((g.total / portfolio.assets) * 100)}%`)
+            .join(", ")}`}
+        >
+          {assetGroups.map((g, i) => (
+            <span
+              key={g.type}
+              title={`${g.type} · ${compactMoney(g.total, currency)}`}
+              style={{ flexGrow: g.total, color: SHADES[i % SHADES.length] }}
+            />
+          ))}
+        </div>
+      )}
+      <Groups
+        views={portfolio.accounts.filter((v) => !v.account.isDebt)}
+        currency={currency}
+        assets={portfolio.assets}
+      />
       <NewAccountRow isDebt={false} currency={currency} />
       <Groups views={portfolio.accounts.filter((v) => v.account.isDebt)} currency={currency} />
       <NewAccountRow isDebt currency={currency} />
@@ -36,10 +63,20 @@ export function Accounts({ portfolio }: { portfolio: PortfolioView }) {
   );
 }
 
-function Groups({ views, currency }: { views: AccountView[]; currency: Currency }) {
+function Groups({
+  views,
+  currency,
+  assets,
+}: {
+  views: AccountView[];
+  currency: Currency;
+  /** Total assets, for each asset type's share; debts pass nothing. */
+  assets?: number;
+}) {
   const [collapsed, setCollapsed] = useState<string[]>([]);
-  return groupByType(views).map((g) => {
+  return groupByType(views).map((g, i) => {
     const shut = collapsed.includes(g.type);
+    const share = assets && g.total > 0 ? Math.round((g.total / assets) * 100) : null;
     return (
       <div key={g.type} className="group">
         <button
@@ -50,7 +87,13 @@ function Groups({ views, currency }: { views: AccountView[]; currency: Currency 
             setCollapsed(shut ? collapsed.filter((t) => t !== g.type) : [...collapsed, g.type])
           }
         >
-          <span>{g.type}</span>
+          <span className="group-name">
+            {share !== null && (
+              <i className="shade" style={{ background: SHADES[i % SHADES.length] }} />
+            )}
+            {g.type}
+            {share !== null && <span className="share">{share}%</span>}
+          </span>
           <span className="num">{money(g.total, currency)}</span>
           <svg
             className={`chevron ${shut ? "closed" : ""}`}
@@ -83,7 +126,10 @@ function Row({ view }: { view: AccountView }) {
           <small>Updated {shortDate(view.updatedAt, true)}</small>
         )}
       </Link>
-      <Change growth={growth} currency={account.currency} isDebt={account.isDebt} />
+      <span className="row-trend">
+        <Spark points={view.rangePoints} change={growth.change} />
+        <Change growth={growth} currency={account.currency} isDebt={account.isDebt} />
+      </span>
       <AmountInput
         className="row-balance"
         value={growth.current}
@@ -93,6 +139,31 @@ function Row({ view }: { view: AccountView }) {
         onCommit={save}
       />
     </div>
+  );
+}
+
+/** A small dotted trend of one account over the range, green when it helped. */
+function Spark({ points, change }: { points: Point[]; change: number }) {
+  const w = 44;
+  const h = 18;
+  if (!points.length) return <span className="spark" />;
+  const line = [...points, { t: Date.now(), value: points[points.length - 1].value }];
+  const t0 = line[0].t;
+  const t1 = line[line.length - 1].t;
+  const values = line.map((p) => p.value);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const d = line
+    .map((p, i) => {
+      const x = 2 + ((p.t - t0) / (t1 - t0 || 1)) * (w - 4);
+      const y = hi === lo ? h / 2 : 2 + (1 - (p.value - lo) / (hi - lo)) * (h - 4);
+      return `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join("");
+  return (
+    <svg className={`spark ${tone(change)}`} width={w} height={h} aria-hidden="true">
+      <path d={d} />
+    </svg>
   );
 }
 

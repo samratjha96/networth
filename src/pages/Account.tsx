@@ -24,7 +24,12 @@ import {
 } from "../lib/api.ts";
 import { money, shortDate } from "../lib/format.ts";
 import { useIsDesktop } from "../lib/media.ts";
-import { growth as growthOf, type PortfolioView, RANGES } from "../lib/portfolio.ts";
+import {
+  type AccountView,
+  growth as growthOf,
+  type PortfolioView,
+  RANGES,
+} from "../lib/portfolio.ts";
 import { usePrefs } from "../lib/prefs.ts";
 
 /** Date and time, so same-day entries have distinct names for screen readers. */
@@ -32,27 +37,13 @@ const entryLabel = (iso: string) =>
   `${dateLabel(iso)} ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 
 export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: string }) {
-  const { range, chartStyle } = usePrefs();
-  const desktop = useIsDesktop();
   const [, navigate] = useLocation();
-  const [draft, setDraft] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [scrub, setScrub] = useState<Scrub | null>(null);
   const view = portfolio.accounts.find((v) => v.account.id === id);
   const edit = useEditAccount();
   const remove = useDeleteAccount();
   const editBalance = useEditBalance();
   const removeBalance = useDeleteBalance();
-  const saveBalance = useSaveBalance(view?.account.id);
-
-  // While a new balance is typed, the chart and growth show it as the latest point.
-  const points = useMemo(
-    () =>
-      view && draft !== null
-        ? [...view.rangePoints, { t: Date.now(), value: draft }]
-        : (view?.rangePoints ?? []),
-    [view, draft],
-  );
 
   if (!view) {
     return (
@@ -63,22 +54,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
   }
 
   const { account } = view;
-  const typed = draft === null ? view.growth : growthOf(points, points[0]?.t ?? 0);
-  // Scrubbing the chart turns the figure into its readout.
-  const growth = scrub
-    ? {
-        ...typed,
-        current: scrub.value,
-        change: scrub.value - (typed.base ?? 0),
-        pct: typed.base ? ((scrub.value - typed.base) / Math.abs(typed.base)) * 100 : null,
-      }
-    : typed;
-  const label = RANGES.find((r) => r.key === range)?.label;
   const history = [...account.balances].reverse();
-  const share =
-    view.inTotal && portfolio.growth.current > 0 && !account.isDebt
-      ? view.growth.current / portfolio.growth.current
-      : null;
   // Sends only the changed field; the server merges it and derives asset or debt from the type.
   const saveAccount = (patch: Partial<{ name: string; type: AccountType; currency: Currency }>) =>
     edit.mutateAsync({ id: account.id, ...patch });
@@ -105,48 +81,7 @@ export function AccountPage({ portfolio, id }: { portfolio: PortfolioView; id: s
           onChange={(currency) => void saveAccount({ currency })}
         />
       </div>
-      <div className="lead">
-        <div className="eyebrow">
-          {scrub ? shortDate(new Date(scrub.t).toISOString(), true) : "Balance"}
-        </div>
-        {/* The figure is the balance itself: type over it to record today's value. */}
-        {scrub ? (
-          <Hero value={scrub.value} currency={account.currency} />
-        ) : (
-          <AmountInput
-            className="hero hero-input"
-            value={view.growth.current}
-            currency={account.currency}
-            isDebt={account.isDebt}
-            label={`${account.name} balance`}
-            onDraft={setDraft}
-            onCommit={saveBalance}
-          />
-        )}
-        <div className="delta">
-          <Change growth={growth} currency={account.currency} isDebt={account.isDebt} amount />
-          <span className="muted">
-            {scrub && points[0]
-              ? `since ${shortDate(new Date(points[0].t).toISOString(), true)}`
-              : label}
-            {!scrub && share !== null && ` · ${Math.round(share * 100)}% of net worth`}
-          </span>
-        </div>
-      </div>
-      <section className="chart">
-        <DotChart
-          points={points}
-          style={chartStyle}
-          height={desktop ? 380 : 230}
-          label={`${account.name} ${label}`}
-          pending={draft !== null}
-          describe={(s) =>
-            `${shortDate(new Date(s.t).toISOString(), true)}: ${money(s.value, account.currency)}`
-          }
-          onScrub={setScrub}
-        />
-        <ChartControls />
-      </section>
+      <Balance view={view} netWorth={portfolio.growth.current} />
 
       <h2 className="section-title">History</h2>
       <div className="history">
@@ -272,5 +207,89 @@ function NewEntryRow({ accountId, isDebt }: { accountId: string; isDebt: boolean
         <span />
       )}
     </form>
+  );
+}
+
+/**
+ * The balance and its chart. The figure is the balance itself: type over it to record
+ * today's value. Draft and scrub state live here so neither re-renders the history.
+ */
+function Balance({ view, netWorth }: { view: AccountView; netWorth: number }) {
+  const { range, chartStyle } = usePrefs();
+  const desktop = useIsDesktop();
+  const [draft, setDraft] = useState<number | null>(null);
+  const [scrub, setScrub] = useState<Scrub | null>(null);
+  // While the balance is being edited the chart cannot take over the figure, which
+  // would unmount the field and lose what was typed.
+  const [editing, setEditing] = useState(false);
+  const saveBalance = useSaveBalance(view.account.id);
+  const { account } = view;
+
+  // While a new balance is typed, the chart and growth show it as the latest point.
+  const points = useMemo(
+    () =>
+      draft !== null ? [...view.rangePoints, { t: Date.now(), value: draft }] : view.rangePoints,
+    [view, draft],
+  );
+  const reading = editing ? null : scrub;
+  const typed = draft === null ? view.growth : growthOf(points, points[0]?.t ?? 0);
+  const growth = reading
+    ? {
+        ...typed,
+        current: reading.value,
+        change: reading.value - (typed.base ?? 0),
+        pct: typed.base ? ((reading.value - typed.base) / Math.abs(typed.base)) * 100 : null,
+      }
+    : typed;
+  const label = RANGES.find((r) => r.key === range)?.label;
+  const share =
+    view.inTotal && netWorth > 0 && !account.isDebt ? view.growth.current / netWorth : null;
+
+  return (
+    <>
+      <div className="lead">
+        <div className="eyebrow">
+          {reading ? shortDate(new Date(reading.t).toISOString(), true) : "Balance"}
+        </div>
+        {/* The figure is the balance itself: type over it to record today's value. */}
+        {reading ? (
+          <Hero value={reading.value} currency={account.currency} />
+        ) : (
+          <AmountInput
+            className="hero hero-input"
+            value={view.growth.current}
+            currency={account.currency}
+            isDebt={account.isDebt}
+            label={`${account.name} balance`}
+            onDraft={setDraft}
+            onEditing={setEditing}
+            onCommit={saveBalance}
+          />
+        )}
+        <div className="delta">
+          <Change growth={growth} currency={account.currency} isDebt={account.isDebt} amount />
+          <span className="muted">
+            {reading && points[0]
+              ? `since ${shortDate(new Date(points[0].t).toISOString(), true)}`
+              : label}
+            {!reading && share !== null && ` · ${Math.round(share * 100)}% of net worth`}
+          </span>
+        </div>
+      </div>
+      <section className="chart">
+        <DotChart
+          points={points}
+          style={chartStyle}
+          height={desktop ? 380 : 230}
+          label={`${account.name} ${label}`}
+          pending={draft !== null}
+          describe={(s) =>
+            `${shortDate(new Date(s.t).toISOString(), true)}: ${money(s.value, account.currency)}`
+          }
+          onScrub={setScrub}
+        />
+        <ChartControls />
+      </section>
+    </>
   );
 }

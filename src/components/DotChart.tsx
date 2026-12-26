@@ -114,11 +114,14 @@ export function DotChart({
     for (let c = 0; c < cols; c++) {
       const lv = levels[c];
       const up = values[c] >= start;
-      // Line and stepped light every dot between the previous level and this one, so
-      // the path reads unbroken; area lights the value and glows the dots under it.
-      const prev = c && style !== "area" ? levels[c - 1] : lv;
-      const low = Math.min(prev, lv) - 1;
-      const high = Math.max(prev, lv) - 1;
+      // Line and stepped join neighbours so the path reads unbroken: a rise is drawn up
+      // to this column's value, a fall hangs from this column down to the next one, so
+      // every column's top dot is its own value. Area lights the value and glows below.
+      const joined = style !== "area";
+      const prev = joined && c ? levels[c - 1] : lv;
+      const next = joined && c < cols - 1 ? levels[c + 1] : lv;
+      const low = Math.min(lv, prev, next + 1) - 1;
+      const high = lv - 1;
       for (let k = 0; k < rows; k++) {
         const d = dot(c, k);
         if (k >= low && k <= high) paths[up ? "up" : "down"] += d;
@@ -137,10 +140,17 @@ export function DotChart({
 
   // Reports only when the column changes, so a moving pointer costs one render per dot.
   const show = (c: number | null) => {
-    if (c === col) return;
+    if (c === active) return;
     setCol(c);
     onScrub(c === null || !field ? null : { t: field.times[c], value: field.values[c] });
   };
+  // A resize or new data can leave the scrubbed column past the field's edge.
+  const active = col !== null && field && col < field.cols ? col : null;
+  useEffect(() => {
+    setCol(null);
+    onScrub(null);
+  }, [field]);
+
   const pick = (clientX: number) => {
     if (!field || !ref.current) return;
     const x = clientX - ref.current.getBoundingClientRect().left;
@@ -151,7 +161,7 @@ export function DotChart({
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!field) return;
     const step = e.shiftKey ? 10 : 1;
-    const from = col ?? field.cols - 1;
+    const from = active ?? field.cols - 1;
     if (e.key === "ArrowLeft") show(Math.max(0, from - step));
     else if (e.key === "ArrowRight") show(Math.min(field.cols - 1, from + step));
     else if (e.key === "Home") show(0);
@@ -172,9 +182,11 @@ export function DotChart({
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={field ? field.cols - 1 : 0}
-      aria-valuenow={col ?? last}
+      aria-valuenow={active ?? last}
       aria-valuetext={
-        field ? describe({ t: field.times[col ?? last], value: field.values[col ?? last] }) : ""
+        field
+          ? describe({ t: field.times[active ?? last], value: field.values[active ?? last] })
+          : ""
       }
       onKeyDown={onKeyDown}
       onBlur={release}
@@ -198,7 +210,7 @@ export function DotChart({
           <path d={field.paths.up} className="dot-on gain" />
           <path d={field.paths.down} className="dot-on loss" />
           {pending && <path d={field.dot(last, field.levels[last] - 1)} className="dot-pending" />}
-          {col !== null && <path d={field.column(col)} className="dot-cursor" />}
+          {active !== null && <path d={field.column(active)} className="dot-cursor" />}
           {(field.tickList ?? []).map((t) => (
             <text
               key={t.t}
