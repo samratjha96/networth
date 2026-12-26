@@ -57,7 +57,8 @@ export function Months({ accounts, currency }: { accounts: Account[]; currency: 
           <div className="muted num">
             {month.pct !== null && (
               <span className={tone(month.change)}>
-                {month.change >= 0 ? "▲" : "▼"} {percent(month.pct)}
+                {Math.abs(month.change) < 0.005 ? "" : month.change > 0 ? "▲ " : "▼ "}
+                {percent(month.pct)}
               </span>
             )}{" "}
             · ended at {compactMoney(month.end, currency)}

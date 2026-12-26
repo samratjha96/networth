@@ -87,23 +87,24 @@ function Groups({
             setCollapsed(shut ? collapsed.filter((t) => t !== g.type) : [...collapsed, g.type])
           }
         >
+          {/* The arrow sits with the name so the total lines up with the balances below. */}
           <span className="group-name">
             {share !== null && (
               <i className="shade" style={{ background: SHADES[i % SHADES.length] }} />
             )}
-            {g.type}
+            <span>{g.type}</span>
             {share !== null && <span className="share">{share}%</span>}
+            <svg
+              className={`chevron ${shut ? "closed" : ""}`}
+              width="10"
+              height="10"
+              viewBox="0 0 14 14"
+              aria-hidden="true"
+            >
+              <path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            </svg>
           </span>
           <span className="num">{money(g.total, currency)}</span>
-          <svg
-            className={`chevron ${shut ? "closed" : ""}`}
-            width="10"
-            height="10"
-            viewBox="0 0 14 14"
-            aria-hidden="true"
-          >
-            <path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-          </svg>
         </button>
         {!shut && g.list.map((v) => <Row key={v.account.id} view={v} />)}
       </div>
@@ -117,19 +118,18 @@ function Row({ view }: { view: AccountView }) {
   const save = useSaveBalance(account.id);
   const href = `/accounts/${account.id}`;
   const stale = view.updatedAt ? Date.now() - Date.parse(view.updatedAt) > 90 * 86_400_000 : false;
+  const note = !view.inTotal
+    ? `${account.currency}, not in total`
+    : stale && view.updatedAt
+      ? `Updated ${shortDate(view.updatedAt, true)}`
+      : "";
+  // Two lines on every row: name over its trend on the left, balance over any note
+  // on the right, so every column lines up down the list.
   return (
     <div className={`row ${location === href ? "on" : ""}`}>
-      <Link href={href} className="row-name">
-        <span>{account.name}</span>
-        {!view.inTotal && <small>{account.currency}, not in total</small>}
-        {view.inTotal && stale && view.updatedAt && (
-          <small>Updated {shortDate(view.updatedAt, true)}</small>
-        )}
+      <Link href={href} className="row-name" title={account.name}>
+        {account.name}
       </Link>
-      <span className="row-trend">
-        <Spark points={view.rangePoints} change={growth.change} />
-        <Change growth={growth} currency={account.currency} isDebt={account.isDebt} />
-      </span>
       <AmountInput
         className="row-balance"
         value={growth.current}
@@ -138,6 +138,11 @@ function Row({ view }: { view: AccountView }) {
         label={`${account.name} balance`}
         onCommit={save}
       />
+      <span className="row-trend">
+        <Spark points={view.rangePoints} change={growth.change} />
+        <Change growth={growth} currency={account.currency} isDebt={account.isDebt} />
+      </span>
+      <span className="row-note">{note}</span>
     </div>
   );
 }
