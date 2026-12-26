@@ -66,3 +66,7 @@ The previous version stored data in PocketBase. `server/import-pocketbase.ts` co
 ```bash
 docker compose run --rm -v /path/to/copy:/pb argos node server/import-pocketbase.ts /pb/data.db
 ```
+
+## Credits
+
+The app icon is "Six eyes" by Lorc from [game-icons.net](https://game-icons.net), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
