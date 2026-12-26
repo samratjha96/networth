@@ -8,7 +8,7 @@ import {
   DEBT_TYPES,
 } from "../../shared/model.ts";
 import { useAddAccount } from "../lib/api.ts";
-import { compactMoney, money, shortDate, tone } from "../lib/format.ts";
+import { compactMoney, money, tone } from "../lib/format.ts";
 import { type AccountView, groupByType, type Point, type PortfolioView } from "../lib/portfolio.ts";
 import { AmountInput, parseAmount, SelectInput, useSaveBalance } from "./inline.tsx";
 import { Change } from "./ui.tsx";
@@ -117,12 +117,9 @@ function Row({ view }: { view: AccountView }) {
   const [location] = useLocation();
   const save = useSaveBalance(account.id);
   const href = `/accounts/${account.id}`;
-  const stale = view.updatedAt ? Date.now() - Date.parse(view.updatedAt) > 90 * 86_400_000 : false;
-  const note = !view.inTotal
-    ? `${account.currency}, not in total`
-    : stale && view.updatedAt
-      ? `Updated ${shortDate(view.updatedAt, true)}`
-      : "";
+  // Balances are updated together, so the overview carries one "Updated" date; a row
+  // notes only an account left out of the total.
+  const note = view.inTotal ? "" : `${account.currency}, not in total`;
   // Two lines on every row: name over its trend on the left, balance over any note
   // on the right, so every column lines up down the list.
   return (
