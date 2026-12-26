@@ -32,7 +32,11 @@ export function App() {
   const desktop = useIsDesktop();
   const [location] = useLocation();
   // A new page starts at its top, as a native app's would.
-  useEffect(() => window.scrollTo(0, 0), [location]);
+  // Braces matter: newer browsers return a Promise from scrollTo, and an effect that
+  // returns a non-function makes React throw on the next navigation.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location]);
   const accounts = portfolioQuery.data;
   const currency = me.data?.currency;
   const portfolio = useMemo(
