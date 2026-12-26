@@ -1085,9 +1085,9 @@ button:disabled {
     min-height: 32px;
     font-size: 14px;
   }
+  /* Columns widen to fill; the strip still scrolls when twelve do not fit. */
   .month-bars {
     grid-auto-columns: minmax(44px, 1fr);
-    overflow: visible;
   }
   .row-balance {
     font-size: 15px;
